@@ -94,11 +94,14 @@ export function GuestContentBrowserModal({ kind, mcVersion, onClose, addedNames,
           />
         </div>
 
-        {message && (
-          <p className={cn("text-xs rounded-xl px-3 py-2", message.tone === "ok" ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300" : "bg-theme-warning text-amber-800 dark:text-amber-200")}>
-            {message.text}
-          </p>
-        )}
+        {/* Altura fixa: a mensagem aparece e some sem empurrar a lista (ela só ocupa o lugar que já estava reservado). */}
+        <div className="h-9 shrink-0" aria-live="polite">
+          {message && (
+            <p className={cn("h-full flex items-center rounded-xl px-3", message.tone === "ok" ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300" : "bg-theme-warning text-amber-800 dark:text-amber-200")}>
+              <span className="text-xs line-clamp-2">{message.text}</span>
+            </p>
+          )}
+        </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto pr-2 custom-scrollbar">
           {hits === null ? (
