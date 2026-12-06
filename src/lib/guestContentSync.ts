@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { fetch } from "@tauri-apps/plugin-http";
 import { exists, readTextFile, writeTextFile, mkdir } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import { lookupModrinthByHashes } from "@/lib/modrinth";
@@ -68,9 +67,8 @@ export async function fetchRemoteContentList(shortCode: string): Promise<RemoteC
       const body = await invoke<string>("fetch_radmin_content_list", { host: source.host, code: shortCode });
       return sanitizeRemoteContent(JSON.parse(body));
     }
-    const res = await fetch(`${modsBase()}/content?code=${encodeURIComponent(shortCode)}`);
-    if (!res.ok) return [];
-    return sanitizeRemoteContent(await res.json().catch(() => []));
+    const body = await invoke<string>("fetch_p2p_list", { code: shortCode, path: "content" });
+    return sanitizeRemoteContent(JSON.parse(body));
   } catch {
     return [];
   }

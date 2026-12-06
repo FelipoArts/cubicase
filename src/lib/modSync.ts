@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { fetch } from "@tauri-apps/plugin-http";
 import { exists, readDir } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import { t } from "@/i18n";
@@ -125,19 +124,23 @@ export function sanitizeRemoteMods(raw: unknown): RemoteModEntry[] {
 /** Busca, pela mesh, a lista de mods que o servidor hospedado precisa agora. Lança se o host não responder. */
 export async function fetchRemoteModsList(shortCode: string): Promise<RemoteModEntry[]> {
   if (modsSource.kind === "radmin") return fetchRemoteModsListViaRadmin(modsSource.host, shortCode);
-  let res: Response;
+  // Pelo Rust (e não pelo fetch do webview): a permissão de rede da interface não libera o endereço local do P2P.
+  let body: string;
   try {
-    res = await fetch(`${MODS_PROXY_BASE}/mods?code=${encodeURIComponent(shortCode)}`);
-  } catch {
-    throw new Error(t("modsync.hostUnreachable"));
+    body = await invoke<string>("fetch_p2p_list", { code: shortCode, path: "mods" });
+  } catch (err) {
+    throw listError(err);
   }
-  if (res.status === 404) {
-    throw new Error(t("modsync.notHosting"));
-  }
-  if (!res.ok) {
-    throw new Error(`O host respondeu com erro ao listar os mods (HTTP ${res.status}).`);
-  }
-  return sanitizeRemoteMods(await res.json().catch(() => []));
+  let parsed: unknown = [];
+  try { parsed = JSON.parse(body); } catch { /* lista inválida: trata como vazia */ }
+  return sanitizeRemoteMods(parsed);
+}
+
+function listError(err: unknown): Error {
+  const code = String(err);
+  if (code.includes("NOT_HOSTING")) return new Error(t("modsync.notHosting"));
+  if (code.startsWith("HTTP_")) return new Error(`O host respondeu com erro ao listar os mods (HTTP ${code.slice(5)}).`);
+  return new Error(t("modsync.hostUnreachable"));
 }
 
 /** Plano B: a lista vem do host pela rede do Radmin, buscada pelo Rust (ver fetch_radmin_mods_list em lib.rs). */
@@ -146,10 +149,7 @@ async function fetchRemoteModsListViaRadmin(host: string, shortCode: string): Pr
   try {
     body = await invoke<string>("fetch_radmin_mods_list", { host, code: shortCode });
   } catch (err) {
-    const code = String(err);
-    if (code.includes("NOT_HOSTING")) throw new Error(t("modsync.notHosting"));
-    if (code.startsWith("HTTP_")) throw new Error(`O host respondeu com erro ao listar os mods (HTTP ${code.slice(5)}).`);
-    throw new Error(t("modsync.hostUnreachable"));
+    throw listError(err);
   }
   let parsed: unknown = [];
   try { parsed = JSON.parse(body); } catch { /* lista inválida: trata como vazia, como no caminho do P2P */ }

@@ -6533,6 +6533,46 @@ async fn fetch_radmin_content_list(host: String, code: String) -> Result<String,
     resp.text().await.map_err(|_| "UNREACHABLE".to_string())
 }
 
+/// Lista de mods ("mods") ou de texturas e shaders ("content") do host pelo P2P, buscada na porta local do programa de
+/// conexão (127.0.0.1:25568). Também é feita aqui, e não pela interface: a permissão de rede do webview não libera o
+/// endereço local, e o endereço, a porta e os caminhos são fixos, então o comando não consulta mais nada.
+/// Mesmos erros de `fetch_radmin_mods_list`.
+#[tauri::command]
+async fn fetch_p2p_list(code: String, path: String) -> Result<String, String> {
+    if code.is_empty() || code.len() > 16 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("INVALID_CODE".into());
+    }
+    if path != "mods" && path != "content" {
+        return Err("INVALID_HOST".into());
+    }
+    let url = reqwest::Url::parse_with_params(&format!("http://127.0.0.1:25568/{}", path), &[("code", code.as_str())]).map_err(|_| "INVALID_HOST".to_string())?;
+    // Logo depois de conectar o canal com o host pode levar alguns segundos para abrir: tenta de novo antes de desistir.
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().map_err(|_| "UNREACHABLE".to_string())?;
+    let mut resp = None;
+    for attempt in 0..4 {
+        match client.get(url.clone()).send().await {
+            Ok(r) => {
+                resp = Some(r);
+                break;
+            }
+            Err(_) if attempt < 3 => tokio::time::sleep(Duration::from_millis(1500)).await,
+            Err(_) => {}
+        }
+    }
+    let resp = resp.ok_or_else(|| "UNREACHABLE".to_string())?;
+    let status = resp.status();
+    if status.as_u16() == 404 {
+        return Err("NOT_HOSTING".into());
+    }
+    if !status.is_success() {
+        return Err(format!("HTTP_{}", status.as_u16()));
+    }
+    if resp.content_length().map_or(false, |n| n > 5_000_000) {
+        return Err("TOO_LARGE".into());
+    }
+    resp.text().await.map_err(|_| "UNREACHABLE".to_string())
+}
+
 /// O firewall já deixa o Minecraft/app receberem conexões da rede do Radmin? (false = falta criar regra)
 #[tauri::command]
 async fn radmin_firewall_ok(app: tauri::AppHandle) -> bool {
@@ -7375,6 +7415,7 @@ pub fn run() {
        guest_content::add_guest_content_file,
        guest_content::remove_guest_content_file,
        fetch_radmin_content_list,
+       fetch_p2p_list,
        mod_identity::read_jar_identity,
        mod_identity::install_staged_mod,
        // Comandos de sincronização com API Central

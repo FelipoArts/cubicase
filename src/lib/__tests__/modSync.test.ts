@@ -129,6 +129,14 @@ describe("origem dos mods no plano B (Radmin)", () => {
     }
   });
 
+  it("no P2P a lista também vem pelo Rust (o webview não pode falar com o endereço local)", async () => {
+    invokeMock.mockResolvedValueOnce(JSON.stringify([{ filename: "a.jar", size_bytes: 1, sha1: SHA, source: "unknown", url: null }]));
+    expect(await fetchRemoteModsList("ABC")).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith("fetch_p2p_list", { code: "ABC", path: "mods" });
+    invokeMock.mockRejectedValueOnce("UNREACHABLE");
+    await expect(fetchRemoteModsList("ABC")).rejects.toThrow("modsync.hostUnreachable");
+  });
+
   it("voltar para o P2P restaura o proxy local", async () => {
     setModsSource({ kind: "radmin", host: "26.1.2.3" });
     setModsSource({ kind: "proxy" });
