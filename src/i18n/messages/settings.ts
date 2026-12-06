@@ -49,6 +49,8 @@ export default defineMessages({
     "settings.home.guest": "Convidado",
     "settings.home.guestDesc": "Conectar a um servidor",
 
+    "settings.backups.beforeMods": "Backup antes de remover mods",
+    "settings.backups.beforeModsHint": "Guarda o mundo antes de tirar um mod que o servidor está usando, porque os blocos e itens dele podem sumir do mundo para sempre quando o servidor salvar (e colocar o mod de volta não os traz de volta). Não faz backup para mods só de cliente nem para mods já desativados, e no máximo um a cada 15 minutos. Precisa do backup automático ligado.",
     "settings.backups.auto": "Backup automático do mundo",
     "settings.backups.autoHint": "Gera backup sozinho quando o servidor é parado ou crasha, e periodicamente em sessões longas. Pula sozinho se o mundo não mudou desde o último.",
     "settings.backups.retention": "Manter últimos N backups",
@@ -143,6 +145,8 @@ export default defineMessages({
     "settings.home.guest": "Guest",
     "settings.home.guestDesc": "Connect to a server",
 
+    "settings.backups.beforeMods": "Backup before removing mods",
+    "settings.backups.beforeModsHint": "Saves the world before removing a mod the server is using, because its blocks and items can disappear from the world for good once the server saves (and putting the mod back does not bring them back). No backup for client-only mods or already disabled ones, and at most one every 15 minutes. Needs automatic backup on.",
     "settings.backups.auto": "Automatic world backup",
     "settings.backups.autoHint": "Creates a backup on its own when the server stops or crashes, and periodically during long sessions. Skips it if the world hasn't changed since the last one.",
     "settings.backups.retention": "Keep the last N backups",

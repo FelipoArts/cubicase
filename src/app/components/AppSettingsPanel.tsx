@@ -106,6 +106,8 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
 
   const autoBackupEnabled = useAppStore((s) => s.autoBackupEnabled);
   const setAutoBackupEnabled = useAppStore((s) => s.setAutoBackupEnabled);
+  const backupBeforeModRemoval = useAppStore((s) => s.backupBeforeModRemoval);
+  const setBackupBeforeModRemoval = useAppStore((s) => s.setBackupBeforeModRemoval);
   const backupRetentionCount = useAppStore((s) => s.backupRetentionCount);
   const setBackupRetentionCount = useAppStore((s) => s.setBackupRetentionCount);
   const backupSafetyNetIntervalHours = useAppStore((s) => s.backupSafetyNetIntervalHours);
@@ -358,6 +360,13 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
             <input type="number" min="1" max="24" value={backupSafetyNetIntervalHours} disabled={!autoBackupEnabled} onChange={(e) => setBackupSafetyNetIntervalHours(parseInt(e.target.value) || 1)} className={numberInput} />
             <span className="block text-[11px] text-theme-secondary">{t("settings.backups.intervalHint")}</span>
           </label>
+        </div>
+      </Section>
+
+      <Section title={t("settings.backups.beforeMods")} hint={t("settings.backups.beforeModsHint")}>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm text-theme-primary">{backupBeforeModRemoval && autoBackupEnabled ? t("settings.backups.on") : t("settings.backups.off")}</p>
+          <Switch checked={backupBeforeModRemoval} onChange={() => setBackupBeforeModRemoval(!backupBeforeModRemoval)} disabled={!autoBackupEnabled} />
         </div>
       </Section>
 

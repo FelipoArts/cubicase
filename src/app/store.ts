@@ -122,6 +122,9 @@ interface AppSettings {
   // Backup automático do mundo (parada/crash/sessão longa — ver
   // src/lib/autoBackup.ts). Preferência do usuário, então persistida.
   autoBackupEnabled: boolean;
+  /** Guardar o mundo antes de tirar ou desativar um mod que o servidor carrega (ver autoBackup.ts). */
+  backupBeforeModRemoval: boolean;
+  setBackupBeforeModRemoval: (enabled: boolean) => void;
   // Quando o usuário aceitou o EULA do Minecraft (ISO). null = ainda não aceitou: a
   // criação/importação de servidor pede o aceite antes de gravar eula=true.
   eulaAcceptedAt: string | null;
@@ -296,6 +299,8 @@ export const useAppStore = create<AppSettings>()(
       hasInitialized: false,
       minecraftPort: 25565,
       autoBackupEnabled: true,
+      backupBeforeModRemoval: true,
+      setBackupBeforeModRemoval: (enabled) => set({ backupBeforeModRemoval: enabled }),
       eulaAcceptedAt: null,
       networkPath: null,
       installPing: true,
@@ -444,6 +449,7 @@ export const useAppStore = create<AppSettings>()(
         hasInitialized: state.hasInitialized,
         minecraftPort: state.minecraftPort,
         autoBackupEnabled: state.autoBackupEnabled,
+        backupBeforeModRemoval: state.backupBeforeModRemoval,
         eulaAcceptedAt: state.eulaAcceptedAt,
         installPing: state.installPing,
         notificationPrefs: state.notificationPrefs,

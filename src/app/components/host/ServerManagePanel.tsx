@@ -31,7 +31,7 @@ import { WorldsSection } from "./WorldsSection";
 import { WorldPacksModal } from "./WorldPacksModal";
 import { TYPE_LABELS, installedLoaderVersion, isUpgradeSupported, type LoaderTarget, type UpgradableType } from "@/lib/serverUpgrade";
 import { useAppStore, type ServerStatus } from "@/app/store";
-import { maybeBackupWorld } from "@/lib/autoBackup";
+import { maybeBackupWorld, removalNeedsBackup } from "@/lib/autoBackup";
 import { accessDeniedText, isAccessDeniedError } from "@/lib/accessDenied";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 import { ModBrowserModal } from "./ModBrowserModal";
@@ -277,14 +277,19 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
 
   const autoBackupEnabled = useAppStore((s) => s.autoBackupEnabled);
   const backupRetentionCount = useAppStore((s) => s.backupRetentionCount);
+  const backupBeforeModRemoval = useAppStore((s) => s.backupBeforeModRemoval);
 
   // Tirar um mod que adicionou blocos/itens pode estragar o mundo (blocos viram "ar", itens somem). Antes de
   // remover ou desativar, guarda uma cópia do mundo (respeita o interruptor de backup automático e pula se
   // nada mudou desde o último). Falha de backup nunca impede a ação: maybeBackupWorld só registra o aviso.
-  const backupBeforeRemoving = () =>
-    maybeBackupWorld(serverDir, serverName, "before-mods", { enabled: autoBackupEnabled, retentionCount: backupRetentionCount })
+  // Só quando faz diferença: o servidor precisa carregar o mod (não vale para os só de cliente nem para os já
+  // desativados), o interruptor em Configurações precisa estar ligado, e vários mods seguidos dividem um backup só.
+  const backupBeforeRemoving = (targets: { enabled: boolean; clientOnly: boolean }[]) => {
+    if (!backupBeforeModRemoval || !removalNeedsBackup(targets)) return Promise.resolve();
+    return maybeBackupWorld(serverDir, serverName, "before-mods", { enabled: autoBackupEnabled, retentionCount: backupRetentionCount })
       .then(() => loadBackups())
       .catch(() => {});
+  };
 
   // Desativa (não apaga) os mods só de cliente. Não mexem no mundo, então dispensa o backup.
   const handleDisableClientOnly = async () => {
@@ -305,7 +310,7 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
 
   const handleToggleMod = async (mod: ModInfo) => {
     try {
-      if (mod.enabled) await backupBeforeRemoving();
+      if (mod.enabled) await backupBeforeRemoving([{ enabled: mod.enabled, clientOnly: clientOnlyFiles.has(mod.file_name) }]);
       await invoke("toggle_mod", { serverDir, fileName: mod.file_name, folderName: itemsFolder });
       // Um mod só de cliente que o host desliga continua indo para o convidado; ao religar, volta a ser um mod normal.
       if (itemsFolder === "mods") {
@@ -405,11 +410,17 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
     if (!pendingAction) return;
     try {
       if (pendingAction.kind === "delete-mod") {
-        await backupBeforeRemoving();
+        const target = mods.find((m) => m.file_name === pendingAction.fileName);
+        await backupBeforeRemoving([{ enabled: target?.enabled ?? true, clientOnly: target ? clientOnlyFiles.has(target.file_name) : false }]);
         await invoke("delete_mod", { serverDir, fileName: pendingAction.fileName, folderName: itemsFolder });
         await loadMods();
       } else if (pendingAction.kind === "delete-mods-bulk") {
-        await backupBeforeRemoving();
+        await backupBeforeRemoving(
+          pendingAction.fileNames.map((name) => {
+            const target = mods.find((m) => m.file_name === name);
+            return { enabled: target?.enabled ?? true, clientOnly: clientOnlyFiles.has(name) };
+          }),
+        );
         for (const fileName of pendingAction.fileNames) {
           await invoke("delete_mod", { serverDir, fileName, folderName: itemsFolder });
         }

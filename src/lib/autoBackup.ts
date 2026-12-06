@@ -55,6 +55,25 @@ const lastBackedUpMtime = new Map<string, string>();
 const inFlight = new Map<string, Promise<void>>();
 
 /**
+ * Depois de um backup "antes de mexer em mods", um segundo logo em seguida só guardaria o mesmo mundo de novo (tirar
+ * vários mods de uma vez, um por um). Dentro desta janela, o primeiro já vale para os outros.
+ */
+export const BEFORE_MODS_WINDOW_MS = 15 * 60_000;
+const lastBeforeModsAt = new Map<string, number>();
+
+export function shouldSkipBeforeMods(lastAt: number | undefined, now: number): boolean {
+  return lastAt !== undefined && now - lastAt < BEFORE_MODS_WINDOW_MS;
+}
+
+/**
+ * Tirar o mod só pode estragar o mundo se o servidor o CARREGA e ele não é só de cliente: um mod só de cliente não
+ * cria blocos nem itens, e um já desativado não está em uso (quando foi desativado, o backup já foi feito).
+ */
+export function removalNeedsBackup(targets: { enabled: boolean; clientOnly: boolean }[]): boolean {
+  return targets.some((t) => t.enabled && !t.clientOnly);
+}
+
+/**
  * Espera qualquer backup automático em andamento para `serverDir` terminar.
  * Existe porque o backup de "parada/crash" é disparado sem `await` (ver
  * listener de "minecraft-status-changed" em page.tsx) bem no mesmo instante
@@ -80,6 +99,7 @@ export function maybeBackupWorld(
   options: AutoBackupOptions,
 ): Promise<void> {
   if (!options.enabled || !serverDir) return Promise.resolve();
+  if (reason === "before-mods" && shouldSkipBeforeMods(lastBeforeModsAt.get(serverDir), Date.now())) return Promise.resolve();
   if (inFlight.has(serverDir)) return inFlight.get(serverDir)!;
 
   // Registrado de forma síncrona (nenhum `await` entre o `has()` acima e
@@ -98,6 +118,7 @@ export function maybeBackupWorld(
       try {
         await invoke("backup_world", { serverDir, backupsDir });
         lastBackedUpMtime.set(serverDir, currentMtime);
+        if (reason === "before-mods") lastBeforeModsAt.set(serverDir, Date.now());
         pushDiagnostic({
           level: "info",
           source: t("backup.source"),

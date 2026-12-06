@@ -17,7 +17,7 @@ vi.mock("@/lib/server", () => ({
 }));
 
 // Importado depois dos mocks acima (autoBackup.ts importa invoke/pushDiagnostic no topo).
-const { maybeBackupWorld, waitForPendingBackup } = await import("@/lib/autoBackup");
+const { maybeBackupWorld, waitForPendingBackup, removalNeedsBackup, shouldSkipBeforeMods, BEFORE_MODS_WINDOW_MS } = await import("@/lib/autoBackup");
 
 // Cada teste usa um serverDir próprio: o módulo guarda estado (último mtime
 // já salvo, "backup em andamento") em Maps no nível do módulo, que persistem
@@ -225,5 +225,36 @@ describe("waitForPendingBackup", () => {
     await backupPromise;
     await waiter;
     expect(waiterSettled).toBe(true);
+  });
+});
+
+describe("backup antes de remover mods", () => {
+  it("só precisa de backup se algum mod ativo não for só de cliente", () => {
+    expect(removalNeedsBackup([])).toBe(false);
+    expect(removalNeedsBackup([{ enabled: false, clientOnly: false }])).toBe(false);
+    expect(removalNeedsBackup([{ enabled: true, clientOnly: true }])).toBe(false);
+    expect(removalNeedsBackup([{ enabled: true, clientOnly: true }, { enabled: true, clientOnly: false }])).toBe(true);
+  });
+
+  it("a janela de 15 minutos pula o segundo backup e libera depois", () => {
+    expect(shouldSkipBeforeMods(undefined, 1000)).toBe(false);
+    expect(shouldSkipBeforeMods(1000, 1000 + BEFORE_MODS_WINDOW_MS - 1)).toBe(true);
+    expect(shouldSkipBeforeMods(1000, 1000 + BEFORE_MODS_WINDOW_MS)).toBe(false);
+  });
+
+  it("vários mods removidos em seguida geram um backup só", async () => {
+    const dir = freshDir();
+    let mtime = 0;
+    mockInvokeImpl({
+      world_last_modified: () => `2026-01-01T00:00:0${mtime++}Z`,
+      backup_world: () => ({ file_name: "w.zip", size_bytes: 1, created_at: "x" }),
+      list_world_backups: () => [],
+    });
+    const opts = { enabled: true, retentionCount: 10 };
+    await maybeBackupWorld(dir, nameFor(dir), "before-mods", opts);
+    await maybeBackupWorld(dir, nameFor(dir), "before-mods", opts);
+    await maybeBackupWorld(dir, nameFor(dir), "before-mods", opts);
+    const calls = invokeMock.mock.calls.filter((c) => c[0] === "backup_world");
+    expect(calls).toHaveLength(1);
   });
 });
