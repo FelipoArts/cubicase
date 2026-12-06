@@ -1851,3 +1851,105 @@ fn mod_conhecido_como_so_de_cliente_pelo_id_tambem_vai_para_o_convidado() {
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].filename.as_str(), list[0].client_only), ("oculus-1.6.jar", true));
 }
+
+// ------------------------------------------------------------
+// Conteúdo do convidado: texturas e shaders que o host oferece
+// ------------------------------------------------------------
+
+fn content_dir(tmp: &TempDir, folder: &str) -> std::path::PathBuf {
+    let d = tmp.path().join("guest-content").join(folder);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn lista_do_conteudo_do_convidado_traz_so_zip_seguro_com_o_padrao_de_cada_item() {
+    let tmp = TempDir::new().unwrap();
+    let rp = content_dir(&tmp, "resourcepacks");
+    let sh = content_dir(&tmp, "shaderpacks");
+    fs::write(rp.join("faithful.zip"), b"PKrp").unwrap();
+    fs::write(rp.join("leia-me.txt"), b"x").unwrap(); // não é .zip
+    fs::write(sh.join("complementary.zip"), b"PKsh").unwrap();
+    fs::write(
+        tmp.path().join("cubicase-guest-content.json"),
+        r#"{"version":1,"items":{"shaderpacks/complementary.zip":{"defaultOn":false}}}"#,
+    )
+    .unwrap();
+    let mut cache = std::collections::HashMap::new();
+    cache.insert("resourcepacks/faithful.zip".to_string(), cached(&rp.join("faithful.zip")));
+    cache.insert("shaderpacks/complementary.zip".to_string(), cached(&sh.join("complementary.zip")));
+    write_mods_cache(tmp.path(), &cache);
+
+    let list = guest_content::resolve_guest_content(tmp.path()).unwrap();
+    let got: Vec<_> = list.iter().map(|e| (e.kind.as_str(), e.filename.as_str(), e.default_on)).collect();
+    assert_eq!(got, vec![("resourcepack", "faithful.zip", true), ("shader", "complementary.zip", false)]);
+}
+
+#[test]
+fn sem_pasta_de_conteudo_a_lista_vem_vazia() {
+    let tmp = TempDir::new().unwrap();
+    assert!(guest_content::resolve_guest_content(tmp.path()).unwrap().is_empty());
+}
+
+#[test]
+fn caminho_do_conteudo_rejeita_tipo_desconhecido_e_nome_perigoso() {
+    let dir = std::path::Path::new("/srv");
+    assert!(guest_content::content_file_path(dir, "shader", "ok.zip").is_some());
+    assert!(guest_content::content_file_path(dir, "mod", "ok.zip").is_none());
+    for bad in ["../x.zip", "a/b.zip", "a\\b.zip", "x.jar", "", "con:.zip", "x.zip "] {
+        assert!(guest_content::content_file_path(dir, "resourcepack", bad).is_none(), "{bad:?}");
+    }
+}
+
+#[tokio::test]
+async fn adicionar_e_remover_conteudo_do_convidado() {
+    let tmp = TempDir::new().unwrap();
+    let origem = tmp.path().join("fora");
+    fs::create_dir_all(&origem).unwrap();
+    let zip = origem.join("pack.zip");
+    fs::write(&zip, b"PK\x03\x04conteudo").unwrap();
+    let server = tmp.path().join("srv");
+    fs::create_dir_all(&server).unwrap();
+    let dir = server.to_string_lossy().to_string();
+
+    let name = guest_content::add_guest_content_file(dir.clone(), "resourcepack".into(), zip.to_string_lossy().to_string()).await.unwrap();
+    assert_eq!(name, "pack.zip");
+    assert!(server.join("guest-content/resourcepacks/pack.zip").is_file());
+
+    // renomeado de outra coisa: não começa com "PK"
+    let falso = origem.join("falso.zip");
+    fs::write(&falso, b"nao sou zip").unwrap();
+    let err = guest_content::add_guest_content_file(dir.clone(), "shader".into(), falso.to_string_lossy().to_string()).await.unwrap_err();
+    assert_eq!(err, "NOT_A_ZIP");
+    assert!(guest_content::add_guest_content_file(dir.clone(), "mod".into(), zip.to_string_lossy().to_string()).await.is_err());
+
+    guest_content::remove_guest_content_file(dir.clone(), "resourcepack".into(), "pack.zip".into()).await.unwrap();
+    assert!(!server.join("guest-content/resourcepacks/pack.zip").exists());
+    // remover o que já não existe não é erro
+    guest_content::remove_guest_content_file(dir, "resourcepack".into(), "pack.zip".into()).await.unwrap();
+}
+
+#[test]
+fn download_aceita_zip_so_nas_pastas_de_textura_e_shader() {
+    let url = "https://cdn.modrinth.com/data/x/versions/y/pack.zip";
+    assert!(validate_mod_download(url, "/inst/resourcepacks/pack.zip").is_ok());
+    assert!(validate_mod_download(url, "/inst/shaderpacks/pack.zip").is_ok());
+    assert!(validate_mod_download(url, "/inst/mods/pack.zip").is_err(), "um .zip em mods/ continua recusado");
+    assert!(validate_mod_download(url, "/inst/resourcepacks/pack.exe").is_err());
+    assert!(validate_mod_download(url, "/inst/resourcepacks/../mods/pack.zip").is_err());
+    assert!(validate_mod_download("https://exemplo.com/pack.zip", "/inst/resourcepacks/pack.zip").is_err(), "origem fora da lista");
+}
+
+#[tokio::test]
+async fn copia_local_de_conteudo_so_entre_as_pastas_de_textura_ou_shader() {
+    let tmp = TempDir::new().unwrap();
+    let from = tmp.path().join("srv/guest-content/shaderpacks");
+    let to = tmp.path().join("inst/shaderpacks");
+    fs::create_dir_all(&from).unwrap();
+    fs::write(from.join("s.zip"), b"PKx").unwrap();
+    copy_local_mod_file(from.join("s.zip").to_string_lossy().to_string(), to.join("s.zip").to_string_lossy().to_string()).await.unwrap();
+    assert!(to.join("s.zip").is_file());
+    // um .zip comum, fora dessas pastas, segue recusado
+    fs::write(tmp.path().join("qualquer.zip"), b"PKx").unwrap();
+    assert!(copy_local_mod_file(tmp.path().join("qualquer.zip").to_string_lossy().to_string(), tmp.path().join("inst/mods/qualquer.zip").to_string_lossy().to_string()).await.is_err());
+}

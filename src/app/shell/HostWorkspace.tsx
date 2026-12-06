@@ -13,6 +13,7 @@ import { isPrimaryDisabled, isStopAction } from "@/lib/hosting";
 import { PlayersPanel } from "@/app/components/host/PlayersPanel";
 import { PerformancePanel } from "@/app/components/host/PerformancePanel";
 import { ServerManagePanel } from "@/app/components/host/ServerManagePanel";
+import { ContentTab } from "./tabs/ContentTab";
 import type { HostController } from "@/app/components/host/useHostController";
 import { ServerAvatar } from "@/app/components/ServerAvatar";
 import { Dock } from "./Dock";
@@ -106,7 +107,7 @@ export function HostWorkspace({ c }: { c: HostController }) {
     { id: "overview", label: t("nui.tab.overview"), icon: LayoutDashboard },
     { id: "players", label: t("nui.tab.players"), icon: Users, badge: serverStatus === "online" ? c.onlinePlayers.length : undefined },
     { id: "world", label: t("nui.tab.world"), icon: Globe },
-    ...(modsCapable ? [{ id: "mods" as const, label: isPlugin ? "Plugins" : "Mods", icon: Package }] : []),
+    ...(modsCapable ? [{ id: "mods" as const, label: isPlugin ? "Plugins" : t("gc.tab"), icon: Package }] : []),
     { id: "performance", label: t("nui.tab.performance"), icon: Gauge },
     { id: "settings", label: t("nui.tab.settings"), icon: Settings },
   ];
@@ -377,21 +378,33 @@ export function HostWorkspace({ c }: { c: HostController }) {
               onServerUpgraded={() => c.handleServerUpgraded(serverInfo.path)}
             />
           )}
-          {active === "mods" && (
-            <ServerManagePanel
-              key={`mods-${serverInfo.path}`}
-              section="mods"
-              serverDir={serverInfo.path}
-              serverName={serverInfo.name}
-              serverType={serverInfo.serverType}
-              serverStatus={serverStatus}
-              mcVersion={serverInfo.version}
-              serverInfo={serverInfo}
-              onServerUpgraded={() => c.handleServerUpgraded(serverInfo.path)}
-              autoOpenModBrowser={c.autoOpenModsFor === serverInfo.name}
-              onAutoOpenHandled={() => c.setAutoOpenModsFor(null)}
-            />
-          )}
+          {active === "mods" && (() => {
+            const modsPanel = (
+              <ServerManagePanel
+                key={`mods-${serverInfo.path}`}
+                section="mods"
+                serverDir={serverInfo.path}
+                serverName={serverInfo.name}
+                serverType={serverInfo.serverType}
+                serverStatus={serverStatus}
+                mcVersion={serverInfo.version}
+                serverInfo={serverInfo}
+                onServerUpgraded={() => c.handleServerUpgraded(serverInfo.path)}
+                autoOpenModBrowser={c.autoOpenModsFor === serverInfo.name}
+                onAutoOpenHandled={() => c.setAutoOpenModsFor(null)}
+              />
+            );
+            // Texturas e shaders vão para o jogo do convidado, e só os servidores com loader de mod têm instância própria para recebê-los.
+            return isPlugin ? modsPanel : (
+              <ContentTab
+                key={`content-${serverInfo.path}`}
+                serverDir={serverInfo.path}
+                serverType={serverInfo.serverType}
+                mcVersion={serverInfo.version ?? ""}
+                modsPanel={modsPanel}
+              />
+            );
+          })()}
           {active === "performance" && (
             c.runningServerName === selectedServer
               ? <PerformancePanel serverDir={serverInfo.path} serverStatus={serverStatus} onOpenConfig={() => setTab("settings")} />

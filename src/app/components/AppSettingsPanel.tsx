@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Settings, X, Archive, Palette, User as UserIcon, Sparkles, Home, Monitor, Globe, Server, BedDouble, Check, Lock } from "lucide-react";
+import { Settings, X, Archive, Palette, User as UserIcon, Sparkles, Home, Monitor, Globe, Server, BedDouble, Check, Lock, Bell } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { join } from "@tauri-apps/api/path";
@@ -17,6 +17,7 @@ import type { PlusFeature } from "@/lib/plusUi";
 import { ProfileEditor } from "@/app/components/ProfileEditor";
 import { PlusAccountCard, PlusUpsellCard } from "@/app/components/PlusAccountCard";
 import { LanguageSelector } from "@/app/components/LanguageSelector";
+import { NotificationSettings } from "@/app/components/NotificationSettings";
 import { useT, formatDateTime, type TKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { requireAuth, logout, setPassword, getLinkedProviders } from "@/lib/auth";
@@ -40,7 +41,7 @@ const DEFAULT_IDLE_TIMEOUT_MINUTES = 15;
 // direto na store a cada mudança (sem botão "Salvar").
 // ============================================================
 
-export type SettingsCategory = "geral" | "aparencia" | "servidores" | "conta";
+export type SettingsCategory = "geral" | "aparencia" | "servidores" | "notificacoes" | "conta";
 
 /** Nomes antigos (quando eram 6 abas) continuam valendo: levam à aba onde a configuração está hoje. */
 export type LegacySettingsCategory = "inicio" | "rede" | "backups" | "tema" | "assinatura";
@@ -54,6 +55,7 @@ const CATEGORIES: { id: SettingsCategory; labelKey: TKey; hintKey: TKey; icon: t
   { id: "geral", labelKey: "settings.cat.general", hintKey: "settings.cat.general.hint", icon: Home },
   { id: "aparencia", labelKey: "settings.cat.appearance", hintKey: "settings.cat.appearance.hint", icon: Palette },
   { id: "servidores", labelKey: "settings.cat.servers", hintKey: "settings.cat.servers.hint", icon: Server },
+  { id: "notificacoes", labelKey: "settings.cat.notifications", hintKey: "settings.cat.notifications.hint", icon: Bell },
   { id: "conta", labelKey: "settings.cat.accountPlus", hintKey: "settings.cat.accountPlus.hint", icon: UserIcon },
 ];
 
@@ -485,7 +487,7 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
     </div>
   );
 
-  const content: Record<SettingsCategory, React.ReactNode> = { geral, aparencia, servidores, conta };
+  const content: Record<SettingsCategory, React.ReactNode> = { geral, aparencia, servidores, notificacoes: <NotificationSettings />, conta };
   const active = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
 
   return (

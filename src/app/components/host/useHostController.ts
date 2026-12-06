@@ -11,6 +11,7 @@ import { useAppStore, type ServerStatus } from "@/app/store";
 
 import { pushDiagnostic } from "@/app/diagnostics";
 import { markMilestone } from "@/lib/milestones";
+import { notify, serverLabel } from "@/lib/notifications";
 import { hostingHeadline, type HostingHeadline, isGuestActiveError, isHostingActive, secondsUntilRetry, type HostingStatus } from "@/lib/hosting";
 import { accessDeniedText, isAccessDeniedError, warnIfFoldersBlocked } from "@/lib/accessDenied";
 import { listLocalServers, listAllServers, installMinecraftServer, installForgeServer, installFabricServer, installPaperServer, importExistingServer, scanExternalServer, startServerOrchestrated, updateStoredShortCode, type ServerInfo, type ServerInstallProgress } from "@/lib/server";
@@ -191,6 +192,8 @@ export function useHostController({
   useEffect(() => {
     const unlisten = listen<{ secondsRemaining: number }>("idle-shutdown-warning", (event) => {
       setIdleShutdownWarning(event.payload.secondsRemaining);
+      const server = serverLabel(selectedServerRef.current);
+      void notify("idleShutdown", { title: "nt.idle.title", body: "nt.idle.body", vars: { server, seconds: event.payload.secondsRemaining } }, { key: server, cooldownMs: 3 * 60_000 });
     });
     return () => { unlisten.then((f) => f()); };
   }, []);
@@ -518,6 +521,7 @@ export function useHostController({
       const servers = await listLocalServers();
       onSetLocalServers(servers);
       setSelectedServer(name);
+      void notify("installDone", { title: "nt.install.created.title", body: "nt.install.created.body", vars: { server: name } }, { key: `created:${name}` });
       // Mods de geração de terreno, por exemplo, precisam estar instalados ANTES da primeira
       // partida para o mundo já nascer com eles — então oferecemos os mods logo ao criar.
       if (serverType && loaderForServerType(serverType)) setAutoOpenModsFor(name);
@@ -527,6 +531,7 @@ export function useHostController({
       console.error(err);
       // Bloqueio do Windows (Acesso controlado a pastas): explica o motivo em vez do erro cru.
       const denied = isAccessDeniedError(err) ? accessDeniedText(await getServersRoot()) : null;
+      void notify("installDone", { title: "nt.install.failed.title", body: "nt.install.failed.body", vars: { server: serverLabel(name) } }, { key: `failed:${name}` });
       pushDiagnostic({
         level: "error",
         source: tn("diag.source.install"),
@@ -552,8 +557,18 @@ export function useHostController({
       setSelectedServer(name);
       setShowImportModpack(false);
       onSetServerInstallProgress(null);
+      // Sobraram mods que o autor não deixa baixar por aqui? Avisa que dependem do host.
+      const manual = parsed.unresolvedMods.length;
+      void notify(
+        "installDone",
+        manual > 0
+          ? { title: "nt.install.modpackManual.title", body: "nt.install.modpackManual.body", vars: { server: name, count: manual } }
+          : { title: "nt.install.modpack.title", body: "nt.install.modpack.body", vars: { server: name } },
+        { key: `modpack:${name}` },
+      );
     } catch (err) {
       console.error(err);
+      void notify("installDone", { title: "nt.install.failed.title", body: "nt.install.failed.body", vars: { server: name } }, { key: `modpack-failed:${name}` });
       pushDiagnostic({ level: "error", source: tn("diag.source.install"), title: tn("host.err.importModpack"), message: String(err) });
       onSetServerInstallProgress(null);
     }
@@ -729,6 +744,9 @@ export function useHostController({
       const servers = await listAllServers(importedServerPaths);
       onSetLocalServers(servers);
       const updated = servers.find((s) => s.path === serverPath);
+      if (updated) {
+        void notify("installDone", { title: "nt.install.upgraded.title", body: "nt.install.upgraded.body", vars: { server: updated.name, version: updated.version || "" } }, { key: `upgraded:${updated.name}` });
+      }
       if (updated?.shortCode) {
         await invoke("sync_register_server", {
           name: updated.name,

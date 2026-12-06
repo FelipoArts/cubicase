@@ -12,6 +12,7 @@
 // tenta, já que é o momento mais importante de ter uma cópia recente.
 // ============================================================
 
+import { notify } from "@/lib/notifications";
 import { invoke } from "@tauri-apps/api/core";
 import { pushDiagnostic } from "@/app/diagnostics";
 import { t } from "@/i18n";
@@ -103,6 +104,10 @@ export function maybeBackupWorld(
           title: t("backup.created.title"),
           message: t("backup.created.message", { reason: reasonLabel(reason) }),
         });
+        // Antes de mexer em mods o usuário já está de olho: só os backups que acontecem "sozinhos" avisam.
+        if (reason !== "before-mods") {
+          void notify("backup", { title: "nt.backup.done.title", body: "nt.backup.done.body", vars: { server: serverName } }, { key: `done:${serverName}`, cooldownMs: 5 * 60_000 });
+        }
       } catch (err) {
         // Best-effort: em crash o mundo pode estar num estado ruim pra zipar,
         // não é um erro que mereça alarmar o usuário como "error".
@@ -115,6 +120,9 @@ export function maybeBackupWorld(
           message: denied?.message ?? String(err),
           detail: denied ? String(err) : undefined,
         });
+        if (reason !== "before-mods") {
+          void notify("backup", { title: "nt.backup.failed.title", body: "nt.backup.failed.body", vars: { server: serverName } }, { key: `failed:${serverName}`, cooldownMs: 30 * 60_000 });
+        }
         return;
       }
 

@@ -18,6 +18,7 @@ import { fetch } from "@tauri-apps/plugin-http";
 import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "@/lib/supabaseClient";
 import { getLocale, t } from "@/i18n";
+import { centralErrorMessage } from "@/lib/apiErrors";
 
 const API_BASE = "https://cubeforge-api.cubeforge.workers.dev";
 export const INVITE_LINK_DOMAIN = "play.cubicase.net";
@@ -41,6 +42,7 @@ export function defaultSlugFor(shortCode: string): string {
 
 interface ApiEnvelope<T> {
   success: boolean;
+  code?: string;
   message?: string;
   data?: T;
 }
@@ -70,7 +72,7 @@ async function authedSlugFetch(shortCode: string, method: "PUT" | "DELETE", body
   });
   const json = (await res.json().catch(() => null)) as ApiEnvelope<{ slug?: string; url?: string }> | null;
   if (!res.ok || !json?.success) {
-    throw new Error(json?.message || t("err.operationFailed", { status: res.status }));
+    throw new Error(centralErrorMessage(res.status, json, t("err.operationFailed", { status: res.status })));
   }
   return json;
 }

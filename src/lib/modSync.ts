@@ -4,6 +4,7 @@ import { exists, readDir } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import { t } from "@/i18n";
 import { lookupModrinthByHashes } from "@/lib/modrinth";
+import type { ContentSyncEntry } from "@/lib/guestContentSync";
 
 // ============================================================
 // modSync — sincronização de mods do CLIENTE do convidado com o que o
@@ -46,7 +47,7 @@ export function currentModsSource(): ModsSource {
 }
 
 /** Base HTTP (sem caminho) de onde os arquivos de mods são baixados agora. */
-function modsBase(): string {
+export function modsBase(): string {
   return modsSource.kind === "radmin" ? `http://${modsSource.host}:25567` : MODS_PROXY_BASE;
 }
 
@@ -368,6 +369,10 @@ export interface PrepState {
   versionId: string;
   gameDir: string | null;
   instanceModsDir: string;
+  /** Texturas e shaders que o host oferece (o convidado escolhe quais quer). Vazio se o host não oferece nada. */
+  contentEntries: ContentSyncEntry[];
+  /** Aviso final sobre texturas/shaders (ex.: escolher o shader dentro do jogo). */
+  contentNote: string;
 }
 
 export const INITIAL_PREP_STATE: PrepState = {
@@ -383,6 +388,8 @@ export const INITIAL_PREP_STATE: PrepState = {
   versionId: "",
   gameDir: null,
   instanceModsDir: "",
+  contentEntries: [],
+  contentNote: "",
 };
 
 /** Formata bytes como "180 MB"/"3.2 GB" pra exibição — sem casas decimais abaixo de 10. */

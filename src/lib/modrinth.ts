@@ -476,9 +476,9 @@ export async function getProjectVersionsFor(projectId: string, loaders: string[]
 // Datapacks e pacotes de recursos (resource packs)
 // ============================================================
 
-export type PackKind = "datapack" | "resourcepack";
+export type PackKind = "datapack" | "resourcepack" | "shader";
 
-/** Busca datapacks ou resource packs que servem para `mcVersion` (sem filtro de loader: eles não têm). */
+/** Busca datapacks, resource packs ou shaders que servem para `mcVersion` (sem filtro de loader: eles não têm). */
 export async function searchPackProjects(
   kind: PackKind,
   query: string,
@@ -498,7 +498,7 @@ export async function searchPackProjects(
 }
 
 /** "Loader" que a Modrinth usa nas versões de cada tipo de pacote. */
-const PACK_LOADER: Record<PackKind, string> = { datapack: "datapack", resourcepack: "minecraft" };
+const PACK_LOADER: Record<PackKind, string> = { datapack: "datapack", resourcepack: "minecraft", shader: "iris" };
 
 /**
  * Versões de um datapack/resource pack para `mcVersion`, a mais nova primeiro. O filtro de loader é ESSENCIAL:

@@ -34,6 +34,7 @@ mod players;
 mod pack;
 mod hosting;
 mod mod_identity;
+mod guest_content;
 mod mc_report;
 mod backups_dir;
 mod storage_dirs;
@@ -1560,7 +1561,9 @@ async fn copy_local_mod_file(from_path: String, to_path: String) -> Result<(), S
     let is_jar = |p: &str| std::path::Path::new(p).extension().map_or(false, |e| e.eq_ignore_ascii_case("jar"));
     // A origem também pode ser um mod só de cliente guardado como `.jar.disabled` no servidor.
     let from_is_jar = is_jar(&from_path) || from_path.to_lowercase().ends_with(".jar.disabled");
-    if !from_is_jar || !is_jar(&to_path)
+    // Textura/shader do conteúdo do convidado (.zip em resourcepacks/shaderpacks, de e para): o host jogando no próprio servidor.
+    let content_zip = is_guest_content_zip(std::path::Path::new(&from_path)) && is_guest_content_zip(std::path::Path::new(&to_path));
+    if !content_zip && (!from_is_jar || !is_jar(&to_path))
         || !is_plain_absolute_path(std::path::Path::new(&from_path))
         || !is_plain_absolute_path(std::path::Path::new(&to_path))
         || !std::path::Path::new(&from_path).is_file()
@@ -1608,10 +1611,18 @@ fn validate_mod_download(url: &str, dest_path: &str) -> Result<(), String> {
         .and_then(|n| n.to_str())
         .map(|n| n.to_lowercase().ends_with(".jar"))
         .unwrap_or(false);
-    if !ok_name {
+    // Texturas e shaders do conteúdo do convidado são .zip, e só podem cair na pasta própria deles.
+    if !ok_name && !is_guest_content_zip(dest) {
         return Err("Destino de download inválido (esperado um arquivo .jar).".to_string());
     }
     Ok(())
+}
+
+/// `.../resourcepacks/x.zip` ou `.../shaderpacks/x.zip`: o único .zip que a lista de conteúdo do host pode gravar.
+fn is_guest_content_zip(path: &std::path::Path) -> bool {
+    let zip = path.file_name().and_then(|n| n.to_str()).map_or(false, |n| n.to_lowercase().ends_with(".zip"));
+    let folder = path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
+    zip && (folder.eq_ignore_ascii_case("resourcepacks") || folder.eq_ignore_ascii_case("shaderpacks"))
 }
 
 /// Baixa um mod (do CDN do Modrinth ou direto do host pela mesh, via a rota
@@ -5032,6 +5043,8 @@ fn handle_registry_connection(
         }
         "/registry/mods" | "/mods" => handle_mods_list(request, &url, active_short_code, active_server_dir),
         "/registry/mods/file" | "/mods/file" => handle_mods_file(request, &url, active_short_code, active_server_dir),
+        "/registry/content" | "/content" => guest_content::handle_content_list(request, &url, active_short_code, active_server_dir),
+        "/registry/content/file" | "/content/file" => guest_content::handle_content_file(request, &url, active_short_code, active_server_dir),
         "/status" => respond_json(request, 200, "{\"status\":\"ok\"}"),
         // Qualquer outro endpoint (inclui os antigos /list, /update, /remove —
         // removidos de propósito, não é falta de rota)
@@ -5141,7 +5154,14 @@ fn handle_mods_file(
         return;
     }
 
-    let mut file = match File::open(&canon_file) {
+    serve_file_ranged(request, &canon_file);
+}
+
+/// Entrega um arquivo em streaming, honrando o header Range (download retomável). Quem chama já validou o caminho.
+fn serve_file_ranged(request: tiny_http::Request, canon_file: &std::path::Path) {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = match File::open(canon_file) {
         Ok(f) => f,
         Err(_) => {
             respond_json(request, 404, "{\"error\":\"mod_not_found\"}");
@@ -6302,6 +6322,46 @@ async fn sync_register_server(
     }
 }
 
+/// Registra o servidor na API Central AGORA e só isso: sem fila, sem mexer em qual servidor este PC está hospedando.
+/// É o que as Configurações usam para liberar link de convite, endereço, ícone, aparência e Discord antes de o
+/// servidor ter sido ligado pela primeira vez. Falha (sem internet, recusado) devolve o motivo como erro, em vez de
+/// ficar na fila: quem chama precisa saber na hora se deu certo.
+#[tauri::command]
+async fn register_server_now(
+    app: tauri::AppHandle,
+    telemetry: tauri::State<'_, Arc<Mutex<SyncTelemetry>>>,
+    name: String,
+    version: String,
+    server_type: String,
+    description: String,
+    short_code: String,
+    forge_version: Option<String>,
+    mod_loader_version: Option<String>,
+    server_dir: String,
+) -> Result<(), String> {
+    log_to_file(&app, &format!("[SYNC] register_server_now: name={}", name));
+    owner_secret::sync_with_meta(&short_code, &server_dir);
+    let payload = serde_json::json!({
+        "name": name,
+        "version": version,
+        "serverType": server_type,
+        "description": description,
+        "shortCode": short_code,
+        "owner": serde_json::Value::Null,
+        "forgeVersion": forge_version,
+        "modLoaderVersion": mod_loader_version,
+    });
+    let op = SyncOperation {
+        id: format!("register-now-{}", short_code),
+        op_type: SyncOperationType::RegisterServer,
+        payload,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        retry_count: 0,
+        last_attempt: None,
+    };
+    execute_sync_operation(&app, &op, &telemetry).await
+}
+
 /// Atualiza metadados do servidor na API Central.
 #[tauri::command]
 async fn sync_update_server(
@@ -6415,13 +6475,21 @@ async fn radmin_probe(host: String, port: u16) -> bool {
 /// URL da lista de mods do host na rede do Radmin. Só aceita IP do Radmin e código alfanumérico: o
 /// endereço, a porta (25567) e o caminho são fixos, então o comando não serve para consultar mais nada.
 fn radmin_mods_url(host: &str, code: &str) -> Result<reqwest::Url, String> {
+    radmin_url(host, code, "mods")
+}
+
+/// Igual a `radmin_mods_url`, para um dos dois caminhos fixos: "mods" ou "content".
+fn radmin_url(host: &str, code: &str, path: &str) -> Result<reqwest::Url, String> {
     if !radmin::is_radmin_ip(host) {
         return Err("INVALID_HOST".into());
     }
     if code.is_empty() || code.len() > 16 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("INVALID_CODE".into());
     }
-    reqwest::Url::parse_with_params(&format!("http://{}:25567/mods", host), &[("code", code)]).map_err(|_| "INVALID_HOST".to_string())
+    if path != "mods" && path != "content" {
+        return Err("INVALID_HOST".into());
+    }
+    reqwest::Url::parse_with_params(&format!("http://{}:25567/{}", host, path), &[("code", code)]).map_err(|_| "INVALID_HOST".to_string())
 }
 
 /// Lista de mods do servidor hospedado, buscada no host pela rede do Radmin (plano B). É feita aqui, e não
@@ -6431,6 +6499,25 @@ fn radmin_mods_url(host: &str, code: &str) -> Result<reqwest::Url, String> {
 #[tauri::command]
 async fn fetch_radmin_mods_list(host: String, code: String) -> Result<String, String> {
     let url = radmin_mods_url(&host, &code)?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|_| "UNREACHABLE".to_string())?;
+    let resp = client.get(url).send().await.map_err(|_| "UNREACHABLE".to_string())?;
+    let status = resp.status();
+    if status.as_u16() == 404 {
+        return Err("NOT_HOSTING".into());
+    }
+    if !status.is_success() {
+        return Err(format!("HTTP_{}", status.as_u16()));
+    }
+    if resp.content_length().map_or(false, |n| n > 5_000_000) {
+        return Err("TOO_LARGE".into());
+    }
+    resp.text().await.map_err(|_| "UNREACHABLE".to_string())
+}
+
+/// Texturas e shaders que o host oferece, buscados pela rede do Radmin (plano B). Mesmos erros de `fetch_radmin_mods_list`.
+#[tauri::command]
+async fn fetch_radmin_content_list(host: String, code: String) -> Result<String, String> {
+    let url = radmin_url(&host, &code, "content")?;
     let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|_| "UNREACHABLE".to_string())?;
     let resp = client.get(url).send().await.map_err(|_| "UNREACHABLE".to_string())?;
     let status = resp.status();
@@ -7057,6 +7144,7 @@ pub fn run() {
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .setup(move |app| {
@@ -7282,10 +7370,16 @@ pub fn run() {
        read_modpack_manifest,
        extract_modpack_overrides,
        mod_identity::read_mod_identities,
+       guest_content::list_local_guest_content,
+       pack::free_disk_bytes,
+       guest_content::add_guest_content_file,
+       guest_content::remove_guest_content_file,
+       fetch_radmin_content_list,
        mod_identity::read_jar_identity,
        mod_identity::install_staged_mod,
        // Comandos de sincronização com API Central
        sync_register_server,
+       register_server_now,
        sync_update_server,
        sync_delete_server,
        regenerate_server_code,

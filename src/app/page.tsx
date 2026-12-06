@@ -36,6 +36,8 @@ import { useUpdaterStore } from "@/app/updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { sendInstallPing } from "@/lib/installPing";
 import { applySnapshot, markMilestone } from "@/lib/milestones";
+import { notify, serverLabel } from "@/lib/notifications";
+import { useNotificationWatchers } from "@/app/useNotificationWatchers";
 import { analyzeCrashText } from "@/lib/crashAnalyzer";
 import { createLagMonitor } from "@/lib/lagDetector";
 import { usePerfStore, type PerfState } from "@/lib/perfMonitor";
@@ -89,6 +91,9 @@ function Home() {
       clearInterval(interval);
     };
   }, []);
+
+  // Avisos que nascem de observar o estado: quem entrou no servidor e pouco espaço no disco.
+  useNotificationWatchers();
 
   // Contagem anônima de instalações (1x por dia, desligável em Configurações > Privacidade): ver lib/installPing.ts.
   const installPing = useAppStore((s) => s.installPing);
@@ -219,6 +224,8 @@ function Home() {
   // janela deslizante de ocorrências de "Can't keep up!"/Watchdog no stream de
   // log. Resetado a cada novo start para não arrastar contagem de uma sessão anterior.
   const lagMonitorRef = useRef(createLagMonitor());
+  // Quando o próprio usuário desconectou do servidor de um amigo: a rede "caindo" logo depois não é uma queda para avisar.
+  const intentionalNetworkStopRef = useRef(0);
   // Última amostra de RAM/CPU real da máquina (evento "mc-resource-sample",
   // emitido pelo Rust a cada ~15s enquanto o servidor roda — ver resourceDiagnostics.ts).
   // Usada para enriquecer o aviso de lag com a causa provável (CPU/RAM/mod).
@@ -421,6 +428,11 @@ function Home() {
           // Rede mesh caiu de verdade (evento vindo do sidecar) — só aqui (ou em
           // desconexão manual/falha de conexão) é correto limpar a conexão do
           // Convidado. Nunca em um simples reload de página.
+          const droppedGuestCode = useAppStore.getState().guestConnectedShortCode;
+          if (droppedGuestCode && Date.now() - intentionalNetworkStopRef.current > 15_000) {
+            const droppedName = serverLabel(useAppStore.getState().knownServers.find((s) => s.shortCode === droppedGuestCode)?.name);
+            void notify("connection", { title: "nt.connection.guest.title", body: "nt.connection.guest.body", vars: { server: droppedName } }, { key: `guest:${droppedGuestCode}`, cooldownMs: 5 * 60_000 });
+          }
           useAppStore.getState().setGuestConnectedShortCode(null);
         }
       });
@@ -542,6 +554,11 @@ function Home() {
       // Status único da hospedagem (servidor + rede) — ver src-tauri/src/hosting.rs.
       const unHosting = await listen<HostingStatus>("hosting-status", (event) => {
         setHosting(event.payload);
+        // O host perdeu a conexão com os amigos (o Cubicase segue tentando reconectar).
+        if (event.payload.localOnlyReason === "networkDropped") {
+          const droppedHost = serverLabel(useAppStore.getState().runningServer);
+          void notify("connection", { title: "nt.connection.host.title", body: "nt.connection.host.body", vars: { server: droppedHost } }, { key: `host:${droppedHost}`, cooldownMs: 5 * 60_000 });
+        }
         // Falha ao subir o Minecraft (pacote com mods pendentes, exportação em
         // andamento, porta ocupada...): o backend já derrubou tudo — a causa
         // precisa chegar ao usuário, e o "starting" otimista da UI deve voltar.
@@ -560,7 +577,28 @@ function Home() {
 
       const unMcStatus = await listen<string>("minecraft-status-changed", (event) => {
         const status = event.payload as ServerStatus;
+        const previousStatus = useAppStore.getState().serverStatus;
         setServerStatus(status);
+
+        // Notificações do Windows (só aparecem com a janela fora de foco; ver lib/notifications.ts).
+        const notifyServer = serverLabel(useAppStore.getState().runningServer);
+        if (status === "online") {
+          void notify("serverState", { title: "nt.serverOnline.title", body: "nt.serverOnline.body", vars: { server: notifyServer } }, { key: notifyServer });
+        } else if (status === "offline" && (previousStatus === "online" || previousStatus === "stopping")) {
+          void notify("serverState", { title: "nt.serverStopped.title", body: "nt.serverStopped.body", vars: { server: notifyServer } }, { key: notifyServer });
+        } else if (status === "crashed") {
+          // A análise da causa (mc-diagnostic) chega junto ou logo depois: espera um instante para poder citá-la.
+          setTimeout(() => {
+            const cause = useAppStore.getState().lastCrashInfo?.title;
+            void notify(
+              "serverCrashed",
+              cause
+                ? { title: "nt.serverCrashed.title", body: "nt.serverCrashed.bodyCause", vars: { server: notifyServer, cause } }
+                : { title: "nt.serverCrashed.title", body: "nt.serverCrashed.bodyGeneric", vars: { server: notifyServer } },
+              { key: notifyServer, cooldownMs: 60_000 },
+            );
+          }, 1500);
+        }
 
         // Fora do estado "online" não há jogadores conectados: zera a lista
         // para não reportar jogadores desatualizados na próxima vez que ficar online.
@@ -632,6 +670,8 @@ function Home() {
             message: bottleneck ? `${lagDiagnostic.message} ${bottleneck}` : lagDiagnostic.message,
             source: t("diag.source.server"),
           });
+          const lagServer = serverLabel(useAppStore.getState().runningServer);
+          void notify("performance", { title: "nt.perf.lag.title", body: "nt.perf.lag.body", vars: { server: lagServer } }, { key: `lag:${lagServer}`, cooldownMs: 10 * 60_000 });
         }
 
         usePerfStore.getState().noteLagLine(line);
@@ -652,6 +692,8 @@ function Home() {
         const resourceDiagnostic = resourceMonitorRef.current.ingestSample(event.payload);
         if (resourceDiagnostic) {
           pushDiagnostic({ ...resourceDiagnostic, source: t("diag.source.server") });
+          const ramServer = serverLabel(useAppStore.getState().runningServer);
+          void notify("performance", { title: "nt.perf.ram.title", body: "nt.perf.ram.body", vars: { server: ramServer } }, { key: `ram:${ramServer}`, cooldownMs: 10 * 60_000 });
         }
 
         // "Backup de segurança": reaproveita este tick de ~15s como relógio
@@ -827,6 +869,7 @@ function Home() {
             pushDiagnostic({ level: "error", source: t("diag.source.panel"), title: t("app.panel.failed.title"), message: t("app.panel.notFound", { id: serverId }) });
             return;
           }
+          void notify("remoteStart", { title: "nt.remoteStart.title", body: "nt.remoteStart.body", vars: { server: serverLabel(serverInfo.name) } }, { key: serverId, cooldownMs: 60_000 });
           // Mesma regra do plano: nunca sobe um servidor por cima de outro já
           // rodando. IMPORTANTE: `runningServer` é persistido entre reinícios
           // do app (ver partialize em store.ts), mas `serverStatus` não —
@@ -1087,6 +1130,7 @@ function Home() {
   };
 
   const handleGuestDisconnect = async () => {
+    intentionalNetworkStopRef.current = Date.now();
     useAppStore.getState().setRadminRoute(null);
     setModsSource({ kind: "proxy" });
     useConnectionHelp.getState().setTarget(null);

@@ -17,6 +17,8 @@ interface Props {
   shortCode: string | null;
   /** Cubicase Plus ativo nesta conta: o banner só vale com ele. */
   plusActive: boolean;
+  /** Por que a central ainda não está pronta para este servidor (mostrado no lugar do editor). */
+  unavailableReason?: string | null;
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * do Plus. Fica dentro das configurações do servidor, mas salva por conta própria (não depende do botão de salvar do
  * formulário, porque vai para a API Central e não para os arquivos do servidor).
  */
-export function ServerLookEditor({ shortCode, plusActive }: Props) {
+export function ServerLookEditor({ shortCode, plusActive, unavailableReason }: Props) {
   const { t } = useT();
   const [saved, setSaved] = useState<ServerLookView | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -135,7 +137,7 @@ export function ServerLookEditor({ shortCode, plusActive }: Props) {
       </div>
 
       {!shortCode ? (
-        <p className="text-xs text-theme-secondary">{t("look.error.noServer")}</p>
+        <p className="text-xs text-theme-secondary">{unavailableReason ? t("reg.card.unavailable", { reason: unavailableReason }) : t("look.error.noServer")}</p>
       ) : !loaded ? (
         <p className="text-xs text-theme-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />{t("look.saving")}</p>
       ) : (

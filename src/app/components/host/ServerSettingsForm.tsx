@@ -49,6 +49,12 @@ interface ServerSettingsFormProps {
   existingServerNames?: string[];
   /** Código de convite (CF-XXXXXX) deste servidor — null se ele nunca chegou a ser registrado na API Central. */
   shortCode: string | null;
+  /** A central do Cubicase já conhece este servidor? Sem isso, link, endereço, aparência e Discord não funcionam (padrão: sim). */
+  centralReady?: boolean;
+  /** Por que a central ainda não está pronta (mostrado no lugar das opções que dependem dela). */
+  centralReason?: string | null;
+  /** Ainda conferindo/registrando: mostra "Conferindo..." no lugar do motivo. */
+  centralChecking?: boolean;
   onSaved: () => void; // refresh parent data after save
   /** O link de convite (slug) foi salvo ou removido: quem mostra o link em outro lugar precisa buscar de novo. */
   onInviteChanged?: () => void;
@@ -62,7 +68,12 @@ interface ServerSettingsFormProps {
   serverStatus?: string;
 }
 
-export function ServerSettingsForm({ serverDir, serverName, isImported, existingServerNames, shortCode, onSaved, onInviteChanged, onRenamed, serverStatus }: ServerSettingsFormProps) {
+/** O sistema disse que o arquivo não existe (em português ou inglês, no Windows ou não)? */
+function isMissingFileError(err: unknown): boolean {
+  return /os error 2(?!\d)|cannot find the file|n[ãa]o pode encontrar o arquivo|no such file|not found/i.test(String(err));
+}
+
+export function ServerSettingsForm({ serverDir, serverName, isImported, existingServerNames, shortCode, centralReady = true, centralReason = null, centralChecking = false, onSaved, onInviteChanged, onRenamed, serverStatus }: ServerSettingsFormProps) {
   const [justSaved, setJustSaved] = useState(false);
   const { t } = useT();
   const [nameInput, setNameInput] = useState(serverName);
@@ -340,7 +351,8 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
         console.error('Failed to read server properties:', e);
         // Sem os valores reais, o formulário ficaria com defaults genéricos —
         // bloquear "Salvar" para não sobrescrever o server.properties real com lixo.
-        setLoadError(t('config.loadFailed', { error: String(e) }));
+        // Servidor importado que nunca rodou: o server.properties só nasce na primeira vez. Diz isso, em vez do erro cru do sistema.
+        setLoadError(isMissingFileError(e) ? t('config.noPropertiesYet') : t('config.loadFailed', { error: String(e) }));
       }
     })();
   }, [serverDir]);
@@ -512,7 +524,13 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
 
               {/* Link de convite — não faz parte do <form> de server.properties: é
                   salvo na hora, direto na API Central, sem precisar do botão "Salvar". */}
-              {shortCode && (
+              {shortCode && !centralReady && (
+                <div className="mb-4 p-4 bg-theme-muted border border-theme-card rounded-2xl space-y-1.5">
+                  <p className="flex items-center gap-1.5 text-sm font-medium text-theme-primary"><LinkIcon className="w-4 h-4" /> {t("config.slug.title")}</p>
+                  <p className="text-[11px] text-theme-secondary">{centralChecking ? t("reg.notice.checking") : t("reg.card.unavailable", { reason: centralReason ?? t("reg.notice.options") })}</p>
+                </div>
+              )}
+              {shortCode && centralReady && (
                 <div className="mb-4 p-4 bg-theme-muted border border-theme-card rounded-2xl space-y-2.5">
                   <div className="flex items-center gap-2">
                     <label className="flex items-center gap-1.5 text-sm font-medium text-theme-primary">
@@ -590,7 +608,13 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
                   na hora, fora do <form>), mas um campo independente: o nome aqui não
                   precisa ser igual ao do link de convite. Só vale pra convidados
                   conectando pela mesh do próprio Cubicase. */}
-              {shortCode && (
+              {shortCode && !centralReady && (
+                <div className="mb-4 p-4 bg-theme-muted border border-theme-card rounded-2xl space-y-1.5">
+                  <p className="flex items-center gap-1.5 text-sm font-medium text-theme-primary"><Gamepad2 className="w-4 h-4" /> {t("config.connect.title")}</p>
+                  <p className="text-[11px] text-theme-secondary">{centralChecking ? t("reg.notice.checking") : t("reg.card.unavailable", { reason: centralReason ?? t("reg.notice.options") })}</p>
+                </div>
+              )}
+              {shortCode && centralReady && (
                 <div className="mb-4 p-4 bg-theme-muted border border-theme-card rounded-2xl space-y-2.5">
                   <div className="flex items-center gap-2">
                     <label className="flex items-center gap-1.5 text-sm font-medium text-theme-primary">
@@ -710,7 +734,7 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
                   )}
                 </div>
                 {/* Aparência para os amigos (cor, etiquetas, recado e banner Plus) */}
-                <ServerLookEditor shortCode={shortCode} plusActive={subscriptionActive} />
+                <ServerLookEditor shortCode={centralReady ? shortCode : null} plusActive={subscriptionActive} unavailableReason={centralReady ? null : centralReason} />
                 {/* MOTD */}
                 <div>
                   <label className="block text-sm font-medium text-theme-primary mb-1">{t("config.motd")}</label>

@@ -25,6 +25,7 @@ export function GuestModals({ c }: { c: GuestController }) {
     prepStates,
     handlePrepareAndPlay,
     handleConfirmPrepare,
+    handleToggleContent,
     handleRetryFailedOnly,
     handleContinueAnyway,
     handleOpenMinecraftFinal,
@@ -42,6 +43,7 @@ export function GuestModals({ c }: { c: GuestController }) {
             state={prepStates[prepModalFor]}
             onCancel={() => setPrepModalFor(null)}
             onConfirm={() => handleConfirmPrepare(prepServer)}
+            onToggleContent={(kind, filename) => handleToggleContent(prepServer.shortCode, kind, filename)}
             onRetryAll={() => handlePrepareAndPlay(prepServer)}
             onRetryFailedOnly={() => handleRetryFailedOnly(prepServer)}
             onContinueAnyway={() => handleContinueAnyway(prepServer)}

@@ -119,6 +119,7 @@
       ]
     },
     "dialog:default",
+    "notification:default",
     "updater:default",
     "deep-link:default",
     "core:app:default"

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, Check, Clock, Copy, Flag, Gamepad2, Globe, LifeBuoy, Loader2, PanelLeftClose, PanelLeftOpen, Pin, Play, Plus, RefreshCw,
+  AlertTriangle, ArrowLeft, Bell, Check, Clock, Copy, Flag, Gamepad2, Globe, LifeBuoy, Loader2, PanelLeftClose, PanelLeftOpen, Pin, Play, Plus, RefreshCw,
   Search, Server, Trash2, Users, WifiOff, X, Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -66,6 +66,7 @@ export function GuestWorkspace(props: GuestViewProps) {
   const [query, setQuery] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [reportingBanner, setReportingBanner] = useState<{ shortCode: string; name: string } | null>(null);
+  const setKnownServerNotifyOnline = useAppStore((st) => st.setKnownServerNotifyOnline);
   const signedIn = useAppStore((st) => st.user !== null);
 
   useServerLookVersion(); // a cor e o banner escolhidos pelo host chegam junto do status e redesenham a lista
@@ -204,6 +205,16 @@ export function GuestWorkspace(props: GuestViewProps) {
                       </>
                     ) : (
                       <>
+                        {!s.isOwnServer && (
+                          <button
+                            type="button"
+                            onClick={() => setKnownServerNotifyOnline(s.shortCode, !s.notifyOnline)}
+                            title={t("guest.followOnlineTitle")}
+                            aria-label={t("guest.followOnline")}
+                            aria-pressed={!!s.notifyOnline}
+                            className={cn("p-1.5 rounded-lg cursor-pointer hover:bg-theme-muted focus-visible:opacity-100", s.notifyOnline ? "text-indigo-600 opacity-100" : "text-theme-secondary opacity-0 group-hover/row:opacity-100")}
+                          ><Bell className={cn("w-4 h-4", s.notifyOnline && "fill-current")} /></button>
+                        )}
                         <button
                           type="button"
                           onClick={() => togglePin(s.shortCode)}

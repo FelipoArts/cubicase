@@ -28,6 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "@/lib/supabaseClient";
 import { slugFormatHint, isValidSlugFormat } from "@/lib/inviteLink";
 import { getLocale, t } from "@/i18n";
+import { centralErrorMessage } from "@/lib/apiErrors";
 
 const API_BASE = "https://cubeforge-api.cubeforge.workers.dev";
 export const CONNECT_NAME_DOMAIN = "link.cubicase.net";
@@ -58,6 +59,7 @@ export function connectAddressFor(server: { shortCode: string; connectName?: str
 
 interface ApiEnvelope<T> {
   success: boolean;
+  code?: string;
   message?: string;
   data?: T;
 }
@@ -87,7 +89,7 @@ async function authedConnectNameFetch(shortCode: string, method: "PUT" | "DELETE
   });
   const json = (await res.json().catch(() => null)) as ApiEnvelope<{ connectName?: string; address?: string }> | null;
   if (!res.ok || !json?.success) {
-    throw new Error(json?.message || t("err.operationFailed", { status: res.status }));
+    throw new Error(centralErrorMessage(res.status, json, t("err.operationFailed", { status: res.status })));
   }
   return json;
 }

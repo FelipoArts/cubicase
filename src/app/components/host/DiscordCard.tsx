@@ -19,7 +19,7 @@ const EVENTS: DiscordEventKind[] = ["joins", "power", "offline"];
 
 // Liga o servidor a um Discord: adiciona o bot, gera o código de uso único e, para cada Discord ligado, escolhe os
 // canais (status ao vivo, avisos, "como entrar"), liga/desliga cada aviso, manda um teste e mostra se algo quebrou.
-export function DiscordCard({ shortCode }: { shortCode: string | null }) {
+export function DiscordCard({ shortCode, unavailableReason }: { shortCode: string | null; unavailableReason?: string | null }) {
   const { t } = useT();
   const [links, setLinks] = useState<DiscordLink[]>([]);
   const [code, setCode] = useState<DiscordLinkCode | null>(null);
@@ -44,7 +44,7 @@ export function DiscordCard({ shortCode }: { shortCode: string | null }) {
   }, [refresh]);
 
   if (!shortCode) {
-    return <Card title={t("discord.title")} hint={t("discord.hint")}><p className="text-sm text-theme-secondary">{t("discord.noCode")}</p></Card>;
+    return <Card title={t("discord.title")} hint={t("discord.hint")}><p className="text-sm text-theme-secondary">{unavailableReason ? t("reg.card.unavailable", { reason: unavailableReason }) : t("discord.noCode")}</p></Card>;
   }
 
   const generate = async () => {

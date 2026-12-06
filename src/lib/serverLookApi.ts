@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { API_BASE } from "@/lib/apiBase";
 import { supabase } from "@/lib/supabaseClient";
 import { getLocale } from "@/i18n";
+import { centralErrorMessage } from "@/lib/apiErrors";
 import { sanitizeLook, type ServerLookView } from "@/lib/serverLook";
 
 // ============================================================
@@ -34,8 +35,8 @@ async function call(shortCode: string, path: string, init: { method: string; bod
     headers.Authorization = `Bearer ${session.access_token}`;
   }
   const res = await fetch(`${API_BASE}/api/v1/servers/${shortCode}/${path}`, { method: init.method, headers, body: init.body });
-  const json = (await res.json().catch(() => null)) as { success?: boolean; message?: string; data?: { look?: unknown } } | null;
-  if (!res.ok || !json?.success) throw new LookApiError(json?.message ?? "", res.status);
+  const json = (await res.json().catch(() => null)) as { success?: boolean; code?: string; message?: string; data?: { look?: unknown } } | null;
+  if (!res.ok || !json?.success) throw new LookApiError(centralErrorMessage(res.status, json, ""), res.status);
   return sanitizeLook(json.data?.look);
 }
 

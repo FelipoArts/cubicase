@@ -11,6 +11,8 @@ export type ServerStatus = 'offline' | 'starting' | 'online' | 'stopping' | 'cra
 // Causa do último crash, já traduzida pelo analisador de regras
 // (src/lib/crashAnalyzer.ts) ou pelo diagnóstico genérico do Rust —
 // usada pela HostView para mostrar o motivo específico no banner de crash.
+import { defaultNotificationPrefs, normalizeNotificationPrefs, type NotificationPrefs } from "@/lib/notificationPrefs";
+
 export interface CrashInfo {
   title: string;
   message: string;
@@ -76,6 +78,8 @@ export interface KnownServer {
   // (Forge quebra compatibilidade entre builds, então "a mais recente" não serve).
   forgeVersion: string | null;
   modLoaderVersion: string | null;
+  /** O convidado quer uma notificação do Windows quando este servidor ficar no ar. */
+  notifyOnline?: boolean;
 }
 
 /** Caminho da conexão P2P: direct-v4/direct-v6/punched (ver cubicase-link). */
@@ -125,6 +129,9 @@ interface AppSettings {
   networkPath: NetworkPathInfo | null;
   // Contagem anônima de instalações (ver lib/installPing.ts): ligada por padrão, dá para desligar em Configurações.
   installPing: boolean;
+  /** Quais notificações do Windows o usuário quer (ver lib/notifications.ts). */
+  notificationPrefs: NotificationPrefs;
+  setNotificationPrefs: (prefs: NotificationPrefs) => void;
   // Já mostramos o aviso e pedimos ao Windows a permissão de rede do cubicase-link (ver lib/firewall.ts). Uma vez por instalação.
   firewallPrompted: boolean;
   // Conexão do convidado pelo Radmin (plano B), se for essa a ativa — runtime.
@@ -224,6 +231,7 @@ interface AppSettings {
   setKnownServers: (servers: KnownServer[]) => void;
   addKnownServer: (server: KnownServer) => void;
   removeKnownServer: (shortCode: string) => void;
+  setKnownServerNotifyOnline: (shortCode: string, on: boolean) => void;
   updateKnownServerStatus: (shortCode: string, status: ServerStatus, minecraftStatus?: ServerStatus | null, currentPlayers?: number) => void;
   /** Atualiza o que o host pode mudar depois que o convidado adicionou o servidor (endereço personalizado, nome, versão...). Só regrava se algo mudou. */
   updateKnownServerInfo: (shortCode: string, patch: KnownServerInfoPatch) => void;
@@ -273,6 +281,8 @@ export function sanitizePersisted(raw: unknown): Partial<AppSettings> {
       out.mcLogsByServer = Object.fromEntries(Object.entries(m as Record<string, unknown>).filter(([, v]) => isStringArray(v)));
     }
   }
+  // Preferências de notificação antigas ou corrompidas: completa com o padrão (categoria nova nunca fica indefinida).
+  if ('notificationPrefs' in out) out.notificationPrefs = normalizeNotificationPrefs(out.notificationPrefs);
   for (const key of ['minecraftPort', 'backupRetentionCount', 'backupSafetyNetIntervalHours']) {
     if (key in out && (typeof out[key] !== 'number' || !Number.isFinite(out[key] as number))) delete out[key];
   }
@@ -289,6 +299,8 @@ export const useAppStore = create<AppSettings>()(
       eulaAcceptedAt: null,
       networkPath: null,
       installPing: true,
+      notificationPrefs: defaultNotificationPrefs(),
+      setNotificationPrefs: (prefs) => set({ notificationPrefs: normalizeNotificationPrefs(prefs) }),
       firewallPrompted: false,
       radminRoute: null,
       backupRetentionCount: 10,
@@ -353,6 +365,9 @@ export const useAppStore = create<AppSettings>()(
         if (exists) return state;
         return { knownServers: [...state.knownServers, server] };
       }),
+      setKnownServerNotifyOnline: (shortCode, on) => set((state) => ({
+        knownServers: state.knownServers.map((s) => (s.shortCode === shortCode ? { ...s, notifyOnline: on } : s)),
+      })),
       removeKnownServer: (shortCode) => set((state) => ({
         knownServers: state.knownServers.filter(s => s.shortCode !== shortCode),
       })),
@@ -431,6 +446,7 @@ export const useAppStore = create<AppSettings>()(
         autoBackupEnabled: state.autoBackupEnabled,
         eulaAcceptedAt: state.eulaAcceptedAt,
         installPing: state.installPing,
+        notificationPrefs: state.notificationPrefs,
         firewallPrompted: state.firewallPrompted,
         backupRetentionCount: state.backupRetentionCount,
         backupSafetyNetIntervalHours: state.backupSafetyNetIntervalHours,

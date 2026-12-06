@@ -354,6 +354,12 @@ fn validate_folder_name(name: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+/// Espaço livre, em bytes, no disco onde `path` está (o aviso de "disco quase cheio" do servidor ligado).
+#[tauri::command]
+pub async fn free_disk_bytes(path: String) -> Result<u64, String> {
+    free_space_for(Path::new(&path)).ok_or_else(|| "UNKNOWN".to_string())
+}
+
 fn free_space_for(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
     let target = norm_path(&path.to_string_lossy());

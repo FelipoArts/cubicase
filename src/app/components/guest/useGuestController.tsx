@@ -13,11 +13,21 @@ import { join } from "@tauri-apps/api/path";
 import { useAppStore, type KnownServer, type ServerStatus } from "@/app/store";
 import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
 import { markMilestone } from "@/lib/milestones";
+import { notify, serverLabel } from "@/lib/notifications";
 import { pushDiagnostic } from "@/app/diagnostics";
 import { installFabricClient, installForgeClient, getInstanceDir, getLocalServerPort, findInstalledFabricVersion, findInstalledForgeVersion } from "@/lib/clientSetup";
 
 import { planModSync, runModSync, planLocalModSync, runLocalModSync, INITIAL_PREP_STATE, type PrepState } from "@/lib/modSync";
 import { connectAddressFor } from "@/lib/connectAddress";
+import {
+  applyGuestContent,
+  fetchLocalContentList,
+  fetchRemoteContentList,
+  planGuestContent,
+  runGuestContentSync,
+  type ContentSyncEntry,
+} from "@/lib/guestContentSync";
+import type { GuestContentKind } from "@/lib/guestContent";
 
 import { useT, t as tn, getLocale, type TKey } from "@/i18n";
 
@@ -124,6 +134,17 @@ export function useGuestController({
   /** Pasta local (ServerInfo) do servidor do próprio host, se este KnownServer for "Meu" — usado pelo fluxo "Jogar" local (sem mesh). */
   const getLocalServerInfo = (shortCode: string) => localServers.find(s => s.shortCode === shortCode) ?? null;
 
+  /** Avisa (se a janela não estiver à frente) que "Preparar e jogar" terminou, ou que algo precisa de atenção. */
+  const notifyPrepResult = (server: KnownServer, ok: boolean) => {
+    void notify(
+      "guestPrepared",
+      ok
+        ? { title: "nt.guest.ready.title", body: "nt.guest.ready.body", vars: { server: serverLabel(server.name) } }
+        : { title: "nt.guest.failed.title", body: "nt.guest.failed.body", vars: { server: serverLabel(server.name) } },
+      { key: server.shortCode, cooldownMs: 10_000 },
+    );
+  };
+
   const patchPrepState = (shortCode: string, patch: Partial<PrepState>) => {
     setPrepStates(prev => ({ ...prev, [shortCode]: { ...(prev[shortCode] ?? INITIAL_PREP_STATE), ...patch } }));
   };
@@ -153,6 +174,7 @@ export function useGuestController({
     try {
       let loaderNote: string | null = null;
       let instanceModsDir = "";
+      let contentEntries: ContentSyncEntry[] = [];
       let plan = { entries: [] as PrepState["modEntries"], remoteMods: [] as PrepState["remoteMods"], alreadyInstalledCount: 0, totalBytesToDownload: 0 };
 
       if (ISOLATED_SERVER_TYPES.has(server.serverType)) {
@@ -170,6 +192,10 @@ export function useGuestController({
         plan = localInfo
           ? await planLocalModSync(localInfo.path, instanceModsDir)
           : await planModSync(server.shortCode, instanceModsDir);
+
+        // Texturas e shaders que o host oferece (opcionais: se não der para ler a lista, o resto segue normal).
+        const remoteContent = localInfo ? await fetchLocalContentList(localInfo.path) : await fetchRemoteContentList(server.shortCode);
+        contentEntries = await planGuestContent(remoteContent, gameDir, !!localInfo);
       }
 
       patchPrepState(server.shortCode, {
@@ -180,10 +206,21 @@ export function useGuestController({
         remoteMods: plan.remoteMods,
         alreadyInstalledCount: plan.alreadyInstalledCount,
         totalBytesToDownload: plan.totalBytesToDownload,
+        contentEntries,
       });
     } catch (err) {
       patchPrepState(server.shortCode, { phase: "error", errorMessage: String(err) });
     }
+  };
+
+  /** O convidado marca ou desmarca uma textura/shader do host na confirmação. */
+  const handleToggleContent = (shortCode: string, kind: GuestContentKind, filename: string) => {
+    setPrepStates((prev) => {
+      const current = prev[shortCode];
+      if (!current) return prev;
+      const contentEntries = current.contentEntries.map((e) => (e.kind === kind && e.filename === filename ? { ...e, selected: !e.selected } : e));
+      return { ...prev, [shortCode]: { ...current, contentEntries } };
+    });
   };
 
   /** Último passo comum a todos os caminhos de sucesso: seleciona o perfil no launcher (nunca o abre — isso só no clique final "Abrir Minecraft"). */
@@ -205,6 +242,7 @@ export function useGuestController({
           phase: "error",
           errorMessage: tn("guest.prep.minecraftNotFound", { address: addressFor(server) }),
         });
+        notifyPrepResult(server, false);
         return;
       }
 
@@ -227,8 +265,10 @@ export function useGuestController({
       }
 
       patchPrepState(server.shortCode, { phase: "done", versionId, gameDir, ...extra });
+      notifyPrepResult(server, true);
     } catch (err) {
       patchPrepState(server.shortCode, { phase: "error", errorMessage: String(err) });
+      notifyPrepResult(server, false);
     }
   };
 
@@ -256,6 +296,27 @@ export function useGuestController({
         );
       }
 
+      // Texturas e shaders primeiro: são opcionais, então uma falha aqui nunca impede de entrar (o convidado joga sem eles).
+      if (gameDir && current.contentEntries.length > 0) {
+        const contentEntries = current.contentEntries.map((e) => ({ ...e }));
+        patchPrepState(server.shortCode, { stageMessage: tn("gc.guest.title"), stagePercent: 55 });
+        await runGuestContentSync({
+          shortCode: server.shortCode,
+          instanceDir: gameDir,
+          serverDir: localInfo?.path,
+          entries: contentEntries,
+          onProgress: (updated) => patchPrepState(server.shortCode, { contentEntries: [...updated] }),
+        });
+        let contentNote = "";
+        try {
+          const applied = await applyGuestContent(gameDir, server.serverType, contentEntries);
+          if (applied.shaderManual) contentNote = tn("gc.guest.shaderManual");
+        } catch (err) {
+          console.warn("[GuestView] Falha ao ativar texturas/shaders:", err);
+        }
+        patchPrepState(server.shortCode, { contentEntries, contentNote });
+      }
+
       if (ISOLATED_SERVER_TYPES.has(server.serverType) && current.modEntries.length > 0) {
         const entries = current.modEntries.map(e => ({ ...e }));
         if (localInfo) {
@@ -280,6 +341,7 @@ export function useGuestController({
           // Não prepara o perfil ainda — espera o jogador decidir (tentar de
           // novo só os que falharam, ou continuar mesmo assim).
           patchPrepState(server.shortCode, { phase: "done", modEntries: entries, versionId, gameDir });
+          notifyPrepResult(server, false);
           return;
         }
       }
@@ -287,6 +349,7 @@ export function useGuestController({
       await finalizeLauncherProfile(server, versionId, gameDir);
     } catch (err) {
       patchPrepState(server.shortCode, { phase: "error", errorMessage: String(err) });
+      notifyPrepResult(server, false);
     }
   };
 
@@ -419,6 +482,12 @@ export function useGuestController({
   const lastCheckedRef = useRef<Map<string, number>>(new Map());
   const lastRunRef = useRef(0);
   // `silent` = consulta automática (em segundo plano); fora dela é o botão "atualizar", que consulta todos.
+  /** O convidado marcou "Avisar quando ligar" e o Minecraft deste servidor acabou de ficar online. */
+  const notifyIfFollowedOnline = (server: KnownServer, newMinecraftStatus: ServerStatus | null) => {
+    if (!server.notifyOnline || newMinecraftStatus !== "online" || server.minecraftStatus === "online") return;
+    void notify("followedOnline", { title: "nt.followed.title", body: "nt.followed.body", vars: { server: serverLabel(server.name) } }, { key: server.shortCode, cooldownMs: 10 * 60_000 });
+  };
+
   const refreshAllServers = useCallback(async (silent = false) => {
     const knownServers = useAppStore.getState().knownServers;
     if (knownServers.length === 0) return;
@@ -463,6 +532,7 @@ export function useGuestController({
               modLoaderVersion: "modLoaderVersion" in meta ? (meta.modLoaderVersion ?? null) : undefined,
             });
           }
+          notifyIfFollowedOnline(server, minecraftStatus);
           updateKnownServerStatus(
             server.shortCode,
             status,
@@ -558,6 +628,7 @@ export function useGuestController({
             const session = envelope?.data?.session ?? {};
             const status = (session.networkStatus ?? session.status ?? "offline") as ServerStatus;
             const minecraftStatus = (session.minecraftStatus ?? null) as ServerStatus | null;
+            notifyIfFollowedOnline(server, minecraftStatus);
             updateKnownServerStatus(server.shortCode, status, minecraftStatus, session.currentPlayers ?? undefined);
             if (minecraftStatus !== "sleeping") {
               setWakingShortCode(null);
@@ -882,6 +953,7 @@ export function useGuestController({
     handlePrepareAndPlay,
     finalizeLauncherProfile,
     handleConfirmPrepare,
+    handleToggleContent,
     handleRetryFailedOnly,
     handleContinueAnyway,
     handleOpenMinecraftFinal,

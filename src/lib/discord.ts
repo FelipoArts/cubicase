@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "@/lib/supabaseClient";
 import { requireAuth } from "@/lib/auth";
 import { getLocale, t } from "@/i18n";
+import { centralErrorMessage } from "@/lib/apiErrors";
 
 const API_BASE = "https://cubeforge-api.cubeforge.workers.dev";
 
@@ -50,7 +51,7 @@ export interface DiscordChannel { id: string; name: string }
 export interface DiscordRole { id: string; name: string }
 export interface DiscordLinkCode { code: string; expiresInSeconds: number; installUrl: string | null }
 
-interface ApiEnvelope<T> { success: boolean; message?: string; data?: T }
+interface ApiEnvelope<T> { success: boolean; code?: string; message?: string; data?: T }
 
 async function discordFetch<T>(shortCode: string, path: string, method: "GET" | "POST" | "PUT" | "DELETE", withAccount: boolean, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {
@@ -66,7 +67,7 @@ async function discordFetch<T>(shortCode: string, path: string, method: "GET" | 
   }
   const res = await fetch(`${API_BASE}/api/v1/servers/${shortCode}/discord${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const json = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
-  if (!res.ok || !json?.success) throw new Error(json?.message || t("err.operationFailed", { status: res.status }));
+  if (!res.ok || !json?.success) throw new Error(centralErrorMessage(res.status, json, t("err.operationFailed", { status: res.status })));
   return json.data as T;
 }
 

@@ -5,6 +5,8 @@ import { X, Loader2, CheckCircle2, XCircle, AlertTriangle, Download, Server, Pla
 import { cn } from "@/lib/utils";
 import type { ModSyncEntry, PrepState } from "@/lib/modSync";
 import { formatBytes } from "@/lib/modSync";
+import { contentDisplayName, type GuestContentKind } from "@/lib/guestContent";
+import { Checkbox } from "@/app/components/Checkbox";
 import { useT } from "@/i18n";
 
 // ============================================================
@@ -21,6 +23,8 @@ interface ModSyncModalProps {
   state: PrepState;
   onCancel: () => void;
   onConfirm: () => void;
+  /** O convidado marca ou desmarca uma textura/shader que o host oferece. */
+  onToggleContent: (kind: GuestContentKind, filename: string) => void;
   onRetryAll: () => void;
   onRetryFailedOnly: () => void;
   onContinueAnyway: () => void;
@@ -45,13 +49,16 @@ export function ModSyncModal({
   state,
   onCancel,
   onConfirm,
+  onToggleContent,
   onRetryAll,
   onRetryFailedOnly,
   onContinueAnyway,
   onOpenMinecraft,
 }: ModSyncModalProps) {
   const { t } = useT();
-  const { phase, modEntries } = state;
+  const { phase, modEntries, contentEntries } = state;
+  const chosenContent = contentEntries.filter((e) => e.selected);
+  const failedContent = chosenContent.filter((e) => e.status === "failed");
   const failedEntries = modEntries.filter((e) => e.status === "failed");
   const okCount = modEntries.filter((e) => e.status === "ok").length;
   const modrinthCount = modEntries.filter((e) => e.source === "modrinth").length;
@@ -175,6 +182,30 @@ export function ModSyncModal({
                   )}
                 </ul>
               </div>
+              {contentEntries.length > 0 && (
+                <div className="space-y-2 pt-1 border-t border-theme-card">
+                  <p className="text-sm font-semibold text-theme-primary pt-3">{t("gc.guest.title")}</p>
+                  <p className="text-xs text-theme-secondary">{t("gc.guest.hint")}</p>
+                  <ul className="space-y-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
+                    {contentEntries.map((entry) => (
+                      <li key={`${entry.kind}/${entry.filename}`} className="flex items-center gap-2.5 text-sm">
+                        <Checkbox
+                          checked={entry.selected}
+                          onChange={() => onToggleContent(entry.kind, entry.filename)}
+                          title={contentDisplayName(entry.filename)}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-theme-primary">{contentDisplayName(entry.filename)}</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-theme-muted text-theme-secondary shrink-0">
+                          {t(entry.kind === "shader" ? "gc.guest.kind.shader" : "gc.guest.kind.resourcepack")}
+                        </span>
+                        <span className="text-[11px] text-theme-secondary shrink-0 w-20 text-right">
+                          {entry.installed ? t("gc.guest.installed") : formatBytes(entry.sizeBytes)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="flex justify-end gap-3 pt-2 border-t border-theme-card">
                 <button type="button" onClick={onCancel} className="px-5 h-11 rounded-2xl text-theme-secondary hover:text-theme-primary hover:bg-theme-muted transition-colors text-sm font-semibold cursor-pointer">
                   {t("common.cancel")}
@@ -199,6 +230,18 @@ export function ModSyncModal({
                   />
                 </div>
               </div>
+              {chosenContent.some((e) => !e.installed || e.status !== "pending") && (
+                <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                  {chosenContent.map((entry) => (
+                    <div key={`${entry.kind}/${entry.filename}`} className="flex items-center gap-2 text-xs py-0.5">
+                      {statusIcon(entry.status === "pending" && entry.installed ? "ok" : entry.status)}
+                      <span className={cn("truncate flex-1", entry.status === "failed" ? "text-rose-600 dark:text-rose-400" : "text-theme-secondary")}>
+                        {contentDisplayName(entry.filename)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {modEntries.length > 0 && (
                 <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
                   {modEntries.map((entry) => (
@@ -249,6 +292,14 @@ export function ModSyncModal({
                   </div>
                 </div>
               )}
+
+              {failedContent.length > 0 && (
+                <div className="flex items-start gap-2.5 p-3 bg-theme-warning border border-theme-warning rounded-2xl text-xs text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{t("gc.guest.failed", { names: failedContent.map((e) => contentDisplayName(e.filename)).join(", ") })}</span>
+                </div>
+              )}
+              {state.contentNote !== "" && <p className="text-xs text-theme-secondary">{state.contentNote}</p>}
 
               <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-theme-card">
                 {showFailureFooter ? (
