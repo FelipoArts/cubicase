@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { inviteLinkUrl } from "@/lib/inviteLink";
+import { disableClientOnlyMods } from "@/lib/clientModsActions";
+import { useAppStore } from "@/app/store";
 import { isPrimaryDisabled, isStopAction } from "@/lib/hosting";
 import { PlayersPanel } from "@/app/components/host/PlayersPanel";
 import { PerformancePanel } from "@/app/components/host/PerformancePanel";
@@ -53,6 +55,7 @@ export function HostWorkspace({ c }: { c: HostController }) {
     wakeOnDemandServerInfo, copiedText, copyToClipboard,
   } = c;
   const [tab, setTab] = useState<Tab>("overview");
+  const [disablingClientMods, setDisablingClientMods] = useState(false);
   // Pedidos de outros lugares (engrenagem do menu, modal do Plus) para abrir uma aba.
   const tabRequest = useHostTabRequest();
   useEffect(() => {
@@ -131,6 +134,24 @@ export function HostWorkspace({ c }: { c: HostController }) {
     : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
   const dotCls = tone === "good" ? "bg-emerald-500" : tone === "bad" ? "bg-rose-500" : tone === "idle" ? "bg-slate-400" : "bg-amber-500 animate-pulse";
 
+  // Crash causado por mods só de cliente: desativa os que o log nomeou (e os que os jars declaram) em um clique.
+  const handleDisableClientModsFromCrash = async () => {
+    if (!serverInfo?.path || disablingClientMods) return;
+    setDisablingClientMods(true);
+    try {
+      const names = await disableClientOnlyMods(serverInfo.path, lastCrashInfo?.clientOnlyHints);
+      useAppStore.getState().setLastCrashInfo(
+        names.length > 0
+          ? { title: t("crash.clientMod.doneTitle"), message: t("crash.clientMod.done", { count: names.length }) }
+          : { title: t("crash.clientMod.title"), message: t("crash.clientMod.none"), clientOnlyHints: lastCrashInfo?.clientOnlyHints },
+      );
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDisablingClientMods(false);
+    }
+  };
+
   const code = displayShortCode ? `CF-${displayShortCode}` : null;
   // O link de convite existe desde que o servidor tem código (não depende de estar ligado): quem abre vê o servidor e entra quando ele ligar.
   const inviteLink = inviteSlug ? inviteLinkUrl(inviteSlug) : null;
@@ -167,7 +188,16 @@ export function HostWorkspace({ c }: { c: HostController }) {
 
   if (serverStatus === "crashed") {
     banners.push(
-      <Banner key="crash" kind="bad" icon={<AlertTriangle className="w-4 h-4" />}>
+      <Banner
+        key="crash"
+        kind="bad"
+        icon={<AlertTriangle className="w-4 h-4" />}
+        action={lastCrashInfo?.clientOnlyHints ? (
+          <MiniButton tone="primary" onClick={handleDisableClientModsFromCrash} disabled={disablingClientMods}>
+            {disablingClientMods ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}{t("crash.clientMod.button")}
+          </MiniButton>
+        ) : undefined}
+      >
         {lastCrashInfo ? (<><span className="font-bold">{lastCrashInfo.title}.</span> {lastCrashInfo.message}</>) : (<><span className="font-bold">{t("host.crash.unexpected")}</span> {t("host.crash.hint")}</>)}
         {lastCrashInfo?.detail && (
           <div className="mt-2">

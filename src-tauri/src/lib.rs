@@ -1558,7 +1558,9 @@ async fn copy_local_mod_file(from_path: String, to_path: String) -> Result<(), S
     // Só copia um .jar existente para um destino .jar absoluto e sem "..": não serve para sobrescrever
     // qualquer arquivo do computador.
     let is_jar = |p: &str| std::path::Path::new(p).extension().map_or(false, |e| e.eq_ignore_ascii_case("jar"));
-    if !is_jar(&from_path) || !is_jar(&to_path)
+    // A origem também pode ser um mod só de cliente guardado como `.jar.disabled` no servidor.
+    let from_is_jar = is_jar(&from_path) || from_path.to_lowercase().ends_with(".jar.disabled");
+    if !from_is_jar || !is_jar(&to_path)
         || !is_plain_absolute_path(std::path::Path::new(&from_path))
         || !is_plain_absolute_path(std::path::Path::new(&to_path))
         || !std::path::Path::new(&from_path).is_file()
@@ -4439,6 +4441,9 @@ struct ModrinthManifestFile {
     url: String,
     sha1: Option<String>,
     file_size: Option<u64>,
+    /// O pack declara `env.server = "unsupported"`: o mod só funciona no cliente. Vai para o servidor desativado
+    /// (e para o convidado), em vez de ser descartado.
+    client_only: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -4643,15 +4648,16 @@ async fn read_modpack_manifest(zip_path: String) -> Result<ModpackManifestSummar
         };
 
         let modrinth_files: Vec<ModrinthManifestFile> = index.files.into_iter()
-            .filter(|f| f.env.as_ref().and_then(|e| e.server.as_deref()) != Some("unsupported"))
             .filter_map(|f| {
                 let url = f.downloads.first().cloned()?;
+                let client_only = f.env.as_ref().and_then(|e| e.server.as_deref()) == Some("unsupported");
                 Some(ModrinthManifestFile {
                     path: safe_mod_filename(&f.path),
                     dir: safe_manifest_dir(&f.path),
                     url,
                     sha1: f.hashes.and_then(|h| h.sha1),
                     file_size: f.file_size,
+                    client_only,
                 })
             })
             .collect();
@@ -5110,7 +5116,7 @@ fn handle_mods_file(
     }
 
     let mods_dir = std::path::Path::new(&dir).join("mods");
-    let requested_path = mods_dir.join(&name);
+    let requested_path = mod_file_path(std::path::Path::new(&dir), &name);
 
     // Defesa em profundidade contra path traversal: além de rejeitar ".."
     // acima, confere que o caminho canonicalizado continua de fato dentro
@@ -5217,6 +5223,46 @@ struct ModManifestEntry {
     sha1: String,
     source: String, // "modrinth" | "unknown"
     url: Option<String>,
+    /// Desativado no SERVIDOR por ser só de cliente, mas o convidado precisa dele (sombras, minimapa...). O arquivo
+    /// do host é `<filename>.disabled`; `filename` já vem sem o sufixo, que é o nome que o convidado grava.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    client_only: bool,
+}
+
+/// Caminho do arquivo que a rota /mods/file serve para `name`. Um mod só de cliente fica no servidor como
+/// `<nome>.jar.disabled`, mas o convidado o pede pelo nome do .jar.
+fn mod_file_path(server_dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let mods_dir = server_dir.join("mods");
+    let direct = mods_dir.join(name);
+    if direct.exists() {
+        return direct;
+    }
+    let disabled = mods_dir.join(format!("{}.disabled", name));
+    if disabled.is_file() && (read_client_mods(server_dir).contains(name) || mod_identity::identify_jar(&disabled).client_only) {
+        return disabled;
+    }
+    direct
+}
+
+/// Lista, por servidor, dos mods desativados porque só funcionam no cliente (o app grava ao desativar). Eles não
+/// rodam no servidor, mas o convidado precisa recebê-los em "Preparar e jogar".
+const CLIENT_MODS_FILE: &str = "cubicase-client-mods.json";
+
+#[derive(Deserialize, Default)]
+struct ClientModsFile {
+    #[serde(default)]
+    mods: Vec<String>,
+}
+
+fn read_client_mods(server_dir: &std::path::Path) -> std::collections::HashSet<String> {
+    std::fs::read_to_string(server_dir.join(CLIENT_MODS_FILE))
+        .ok()
+        .and_then(|s| serde_json::from_str::<ClientModsFile>(&s).ok())
+        .unwrap_or_default()
+        .mods
+        .into_iter()
+        .filter(|n| is_safe_mod_filename(n) && n.to_lowercase().ends_with(".jar"))
+        .collect()
 }
 
 /// Resolução cacheada de um arquivo, persistida em
@@ -5342,8 +5388,11 @@ fn resolve_server_mods(server_dir: &std::path::Path) -> Result<Vec<ModManifestEn
     let mut cache = read_mods_cache(server_dir);
     let mut entries_out: Vec<ModManifestEntry> = Vec::new();
     // (filename, size, mtime, sha1) dos que precisam de consulta nova ao Modrinth.
-    let mut pending: Vec<(String, u64, i64, String)> = Vec::new();
+    let mut pending: Vec<(String, String, bool, u64, i64, String)> = Vec::new();
 
+    // Candidatos: os .jar ativos da pasta + os mods só de cliente que o app desativou (arquivo `.jar.disabled`,
+    // listados em cubicase-client-mods.json). Tupla: (caminho, nome no disco/chave do cache, nome que o convidado grava, só de cliente).
+    let mut candidates: Vec<(std::path::PathBuf, String, String, bool)> = Vec::new();
     for entry in std::fs::read_dir(&mods_dir).map_err(|e| e.to_string())?.flatten() {
         let path = entry.path();
         if !path.is_file() {
@@ -5356,8 +5405,35 @@ fn resolve_server_mods(server_dir: &std::path::Path) -> Result<Vec<ModManifestEn
         if !filename.to_lowercase().ends_with(".jar") {
             continue; // pula .jar.disabled e qualquer outra coisa na pasta
         }
+        candidates.push((path, filename.clone(), filename, false));
+    }
+    let listed = read_client_mods(server_dir);
+    for name in &listed {
+        let on_disk = format!("{}.disabled", name);
+        let path = mods_dir.join(&on_disk);
+        // Se o mod voltou a ficar ativo, ele já entrou acima como mod normal.
+        if path.is_file() {
+            candidates.push((path, on_disk, name.clone(), true));
+        }
+    }
+    // Servidores configurados ANTES desta lista existir: um `.jar.disabled` que o próprio jar (ou a lista de mods
+    // conhecidos) identifica como só de cliente também vai para o convidado, sem depender de o host abrir a aba Mods.
+    if let Ok(dir) = std::fs::read_dir(&mods_dir) {
+        for entry in dir.flatten() {
+            let path = entry.path();
+            let Some(on_disk) = entry.file_name().to_str().map(str::to_string) else { continue };
+            let Some(name) = on_disk.strip_suffix(".disabled").map(str::to_string) else { continue };
+            if !path.is_file() || !name.to_lowercase().ends_with(".jar") || listed.contains(&name) || !is_safe_mod_filename(&name) {
+                continue;
+            }
+            if mod_identity::identify_jar(&path).client_only {
+                candidates.push((path, on_disk, name, true));
+            }
+        }
+    }
 
-        let metadata = match entry.metadata() {
+    for (path, filename, out_name, client_only) in candidates {
+        let metadata = match std::fs::metadata(&path) {
             Ok(m) => m,
             Err(_) => continue,
         };
@@ -5372,24 +5448,25 @@ fn resolve_server_mods(server_dir: &std::path::Path) -> Result<Vec<ModManifestEn
         if let Some(cached) = cache.get(&filename) {
             if cached.size_bytes == size_bytes && cached.mtime_secs == mtime_secs {
                 entries_out.push(ModManifestEntry {
-                    filename: filename.clone(),
+                    filename: out_name.clone(),
                     size_bytes,
                     sha1: cached.sha1.clone(),
                     source: cached.source.clone(),
                     url: cached.url.clone(),
+                    client_only,
                 });
                 continue;
             }
         }
 
         match sha1_of_file(&path) {
-            Ok(sha1) => pending.push((filename, size_bytes, mtime_secs, sha1)),
+            Ok(sha1) => pending.push((filename, out_name, client_only, size_bytes, mtime_secs, sha1)),
             Err(e) => eprintln!("[Registry] Falha ao calcular hash de {}: {}", filename, e),
         }
     }
 
     if !pending.is_empty() {
-        let hashes: Vec<String> = pending.iter().map(|(_, _, _, h)| h.clone()).collect();
+        let hashes: Vec<String> = pending.iter().map(|(_, _, _, _, _, h)| h.clone()).collect();
         let lookup = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -5398,7 +5475,7 @@ fn resolve_server_mods(server_dir: &std::path::Path) -> Result<Vec<ModManifestEn
             .and_then(|r| r.ok())
             .unwrap_or_default();
 
-        for (filename, size_bytes, mtime_secs, sha1) in pending {
+        for (filename, out_name, client_only, size_bytes, mtime_secs, sha1) in pending {
             let (source, url) = match lookup.get(&sha1) {
                 Some(v) => {
                     let file_url = v.files.iter().find(|f| f.primary).or_else(|| v.files.first()).map(|f| f.url.clone());
@@ -5411,7 +5488,7 @@ fn resolve_server_mods(server_dir: &std::path::Path) -> Result<Vec<ModManifestEn
                 filename.clone(),
                 CachedModResolution { size_bytes, mtime_secs, sha1: sha1.clone(), source: source.clone(), url: url.clone() },
             );
-            entries_out.push(ModManifestEntry { filename, size_bytes, sha1, source, url });
+            entries_out.push(ModManifestEntry { filename: out_name, size_bytes, sha1, source, url, client_only });
         }
 
         write_mods_cache(server_dir, &cache);

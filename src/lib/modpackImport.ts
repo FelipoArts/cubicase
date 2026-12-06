@@ -5,6 +5,7 @@ import { assertServerNameFits } from "@/lib/server";
 import { exists, readTextFile, writeTextFile, remove } from "@tauri-apps/plugin-fs";
 import { fetch } from "@tauri-apps/plugin-http";
 import { installForgeServer, installFabricServer, type ServerInstallProgress } from "@/lib/server";
+import { addClientMods } from "@/lib/clientMods";
 import { readModInstallRegistry, writeModInstallRegistry, lookupModrinthByHashes } from "@/lib/modrinth";
 import { addPendingMods } from "@/lib/pendingMods";
 import { t } from "@/i18n";
@@ -42,6 +43,8 @@ export interface ModpackModEntry {
   source: "curseforge" | "modrinth";
   projectId?: number | string;
   fileOrVersionId?: number | string;
+  /** Só funciona no jogo do jogador (sombras, minimapa...): vai para o servidor DESATIVADO e é entregue ao convidado. */
+  clientOnly?: boolean;
 }
 
 /** Mod da CurseForge cujo autor desabilitou distribuição por terceiros — precisa ser baixado manualmente. */
@@ -78,7 +81,7 @@ interface RawManifestSummary {
   loader: string;
   loader_version: string;
   curseforge_files: { project_id: number; file_id: number; required: boolean }[];
-  modrinth_files: { path: string; dir: string; url: string; sha1: string | null; file_size: number | null }[];
+  modrinth_files: { path: string; dir: string; url: string; sha1: string | null; file_size: number | null; client_only?: boolean }[];
   overrides_folders: string[];
 }
 
@@ -94,6 +97,17 @@ interface CurseForgeFileResponseEntry {
   fileName: string;
   downloadUrl: string | null;
   hashes?: { algo: number; value: string }[];
+  /** Inclui as etiquetas "Client" e "Server" quando o autor as marcou no arquivo. */
+  gameVersions?: string[];
+}
+
+/**
+ * A CurseForge etiqueta cada arquivo com "Client" e/ou "Server". Só "Client" (sem "Server") = o mod só funciona
+ * no jogo do jogador. Arquivos antigos sem nenhuma das duas etiquetas ficam de fora: não dá para afirmar nada.
+ */
+export function isClientOnlyGameVersions(gameVersions: string[] | undefined): boolean {
+  const tags = new Set((gameVersions ?? []).map((v) => v.toLowerCase()));
+  return tags.has("client") && !tags.has("server");
 }
 
 interface CurseForgeModResponseEntry {
@@ -142,7 +156,7 @@ async function resolveCurseForgeFiles(
 
   const resolved: ModpackModEntry[] = [];
   const unresolvedProjectIds = new Set<number>();
-  const unresolvedRefs: { projectId: number; fileId: number; fileName: string | null; sha1: string | null }[] = [];
+  const unresolvedRefs: { projectId: number; fileId: number; fileName: string | null; sha1: string | null; clientOnly: boolean }[] = [];
 
   for (const [fileId, ref] of byFileId) {
     const match = resolvedFiles.find((f) => f.id === fileId);
@@ -156,6 +170,7 @@ async function resolveCurseForgeFiles(
         source: "curseforge",
         projectId: ref.project_id,
         fileOrVersionId: fileId,
+        clientOnly: isClientOnlyGameVersions(match.gameVersions),
       });
     } else {
       // Bloqueado para terceiros: o hash vem nos metadados mesmo sem URL de download.
@@ -164,6 +179,7 @@ async function resolveCurseForgeFiles(
         fileId,
         fileName: match?.fileName ?? null,
         sha1: match?.hashes?.find((h) => h.algo === CURSEFORGE_SHA1_ALGO)?.value ?? null,
+        clientOnly: isClientOnlyGameVersions(match?.gameVersions),
       });
     }
   }
@@ -183,6 +199,7 @@ async function resolveCurseForgeFiles(
         source: "modrinth",
         projectId: hit.projectId,
         fileOrVersionId: hit.versionId,
+        clientOnly: r.clientOnly,
       });
       recovered++;
     } else {
@@ -231,6 +248,7 @@ export async function parseModpack(zipPath: string): Promise<ParsedModpack> {
         url: f.url,
         sha1: f.sha1,
         source: "modrinth" as const,
+        clientOnly: f.client_only === true && (f.dir || "mods") === "mods",
       }))
       .filter((f) => !CLIENT_ONLY_DIRS.has(f.dir.split("/")[0].toLowerCase()));
     return {
@@ -316,6 +334,7 @@ export async function installModpack(
     }
 
     const registry = await readModInstallRegistry(serverPath);
+    const clientOnlyMods: string[] = [];
     const total = parsed.mods.length;
     for (let i = 0; i < total; i++) {
       const mod = parsed.mods[i];
@@ -323,7 +342,11 @@ export async function installModpack(
         status: `Baixando ${mod.filename} (${i + 1}/${total})...`,
         percent: 40 + Math.round((i / Math.max(total, 1)) * 45),
       });
-      const destPath = await join(serverPath, mod.dir, mod.filename);
+      // Mod só de cliente: entra no servidor já DESATIVADO (o servidor não o carrega e não cai), mas fica na pasta para
+      // ser entregue ao convidado em "Preparar e jogar".
+      const asClientOnly = mod.clientOnly === true && mod.dir === "mods";
+      const destPath = await join(serverPath, mod.dir, asClientOnly ? `${mod.filename}.disabled` : mod.filename);
+      if (asClientOnly) clientOnlyMods.push(mod.filename);
       await invoke("download_server_jar", { url: mod.url, destPath, expectedSha1: mod.sha1, expectedSha256: null });
       // O registro de proveniência é só dos mods (mods/); configs e afins não entram.
       if (mod.dir === "mods") {
@@ -336,6 +359,7 @@ export async function installModpack(
       }
     }
     await writeModInstallRegistry(serverPath, registry);
+    await addClientMods(serverPath, clientOnlyMods).catch(() => {});
     // O que ficou bloqueado em todas as fontes vira pendência persistente do servidor.
     await addPendingMods(serverPath, parsed.packName, parsed.unresolvedMods).catch(() => {});
 

@@ -57,6 +57,8 @@ export interface RemoteModEntry {
   sha1: string;
   source: "modrinth" | "unknown";
   url: string | null;
+  /** Desativado no servidor por ser só de cliente, mas o convidado precisa dele (sombras, minimapa...). */
+  client_only?: boolean;
 }
 
 export type ModSyncEntryStatus = "pending" | "downloading" | "ok" | "failed";
@@ -113,6 +115,7 @@ export function sanitizeRemoteMods(raw: unknown): RemoteModEntry[] {
       sha1: (m.sha1 as string).toLowerCase(),
       source: m.source === "modrinth" ? "modrinth" : "unknown",
       url: null, // ignorado de propósito: a URL real vem da própria Modrinth, pelo hash (ver runModSync)
+      ...(m.client_only === true ? { client_only: true } : {}),
     });
   }
   return out;
@@ -321,7 +324,8 @@ export async function runLocalModSync(opts: RunLocalModSyncOptions): Promise<voi
     entry.status = "downloading";
     onProgress([...entries]);
 
-    const fromPath = await join(serverDir, "mods", entry.filename);
+    // Mod só de cliente: no disco do servidor ele está desativado (`.jar.disabled`).
+    const fromPath = await join(serverDir, "mods", mod.client_only ? `${entry.filename}.disabled` : entry.filename);
     const toPath = await join(instanceModsDir, entry.filename);
 
     try {

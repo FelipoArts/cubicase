@@ -42,6 +42,7 @@ import { readPending, completePending, type PackPending } from "@/lib/cubicasePa
 import { loaderForServerType } from "@/lib/modrinth";
 import { readModIdentities, findDuplicates, type ModIdentity } from "@/lib/modIdentity";
 import { reconcilePendingMods, dismissPendingMods, pendingModPageUrl, type PendingMod } from "@/lib/pendingMods";
+import { addClientMods, removeClientMods, readClientMods, baseModName } from "@/lib/clientMods";
 import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { useT, t as tn, getLocale } from "@/i18n";
 
@@ -178,6 +179,13 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
     () => new Set(identities.filter((i) => i.enabled && i.client_only).map((i) => i.file_name)),
     [identities],
   );
+  // Mods desativados no servidor que o convidado AINDA recebe (os só de cliente, como sombras e minimapa).
+  const [clientModNames, setClientModNames] = useState<Set<string>>(new Set());
+  // Desativado que o próprio jar (ou a lista de mods conhecidos) declara como só de cliente: o convidado o recebe sempre.
+  const declaredClientOnly = useMemo(
+    () => new Set(identities.filter((i) => !i.enabled && i.client_only).map((i) => i.file_name)),
+    [identities],
+  );
   const duplicateCount = useMemo(() => new Set([...duplicateByFile.values()].map((d) => d.modId)).size, [duplicateByFile]);
 
   // Servidor recém-criado: avisa o HostView que o pedido de abrir o navegador de mods foi atendido.
@@ -220,6 +228,7 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
       setMods(list);
       // Identidade lida dos jars: serve só para apontar mods duplicados — se falhar, a lista segue normal.
       readModIdentities(serverDir, itemsFolder).then(setIdentities).catch(() => setIdentities([]));
+      if (itemsFolder === "mods") readClientMods(serverDir).then((l) => setClientModNames(new Set(l))).catch(() => {});
       // Tira da lista de pendentes o que o host já colocou na pasta.
       reconcilePendingMods(serverDir).then(setPendingMods).catch(() => {});
       setSelectedMods((prev) => {
@@ -280,9 +289,13 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
   // Desativa (não apaga) os mods só de cliente. Não mexem no mundo, então dispensa o backup.
   const handleDisableClientOnly = async () => {
     try {
+      const disabled: string[] = [];
       for (const fileName of clientOnlyFiles) {
         await invoke("toggle_mod", { serverDir, fileName, folderName: itemsFolder });
+        disabled.push(fileName);
       }
+      // Fica registrado como "só de cliente": o convidado continua recebendo esses mods em "Preparar e jogar".
+      if (itemsFolder === "mods") await addClientMods(serverDir, disabled);
       await loadMods();
     } catch (err) {
       console.error(err);
@@ -294,11 +307,24 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
     try {
       if (mod.enabled) await backupBeforeRemoving();
       await invoke("toggle_mod", { serverDir, fileName: mod.file_name, folderName: itemsFolder });
+      // Um mod só de cliente que o host desliga continua indo para o convidado; ao religar, volta a ser um mod normal.
+      if (itemsFolder === "mods") {
+        if (mod.enabled && clientOnlyFiles.has(mod.file_name)) await addClientMods(serverDir, [mod.file_name]);
+        else if (!mod.enabled) await removeClientMods(serverDir, [mod.file_name]);
+      }
       await loadMods();
     } catch (err) {
       console.error(err);
       pushDiagnostic({ level: "error", source: tn("diag.source.server"), title: tn("manage.err.toggle", { item: itemWord }), message: String(err) });
     }
+  };
+
+  // Liga/desliga o envio de um mod DESATIVADO aos convidados (para mods só de cliente que o host desativou à mão).
+  const handleToggleGuestMod = async (mod: ModInfo) => {
+    const base = baseModName(mod.file_name);
+    if (clientModNames.has(base)) await removeClientMods(serverDir, [base]);
+    else await addClientMods(serverDir, [base]);
+    setClientModNames(new Set(await readClientMods(serverDir)));
   };
 
   const toggleModSelection = (fileName: string) => {
@@ -702,6 +728,22 @@ export function ServerManagePanel({ serverDir, serverName, serverType, serverSta
                           >
                             {t("manage.client.badge")}
                           </span>
+                        )}
+                        {!mod.enabled && itemsFolder === "mods" && (
+                          <button
+                            type="button"
+                            disabled={declaredClientOnly.has(mod.file_name)}
+                            onClick={() => void handleToggleGuestMod(mod)}
+                            title={declaredClientOnly.has(mod.file_name) || clientModNames.has(baseModName(mod.file_name)) ? t("manage.client.guestsGetTitle") : t("manage.client.guestsSkipTitle")}
+                            className={cn(
+                              "px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide flex-shrink-0 cursor-pointer border disabled:cursor-default",
+                              declaredClientOnly.has(mod.file_name) || clientModNames.has(baseModName(mod.file_name))
+                                ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                                : "bg-transparent text-theme-secondary border-theme-card hover:border-indigo-400",
+                            )}
+                          >
+                            {declaredClientOnly.has(mod.file_name) || clientModNames.has(baseModName(mod.file_name)) ? t("manage.client.guestsGet") : t("manage.client.guestsSkip")}
+                          </button>
                         )}
                         {mod.enabled && duplicateByFile.has(mod.file_name) && (
                           <span

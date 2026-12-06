@@ -484,7 +484,7 @@ function Home() {
 
           // "mc-diagnostic" só é emitido pelo Rust no caso de crash do servidor —
           // guarda a causa já traduzida para a HostView mostrar no banner de crash.
-          setLastCrashInfo({ title, message, detail });
+          setLastCrashInfo({ title, message, detail, clientOnlyHints: analysis?.clientOnlyHints });
 
           // Auto-correção: "UnsupportedClassVersionError" quase sempre significa uma
           // instalação de JRE corrompida/incompleta para esta versão (a versão CORRETA

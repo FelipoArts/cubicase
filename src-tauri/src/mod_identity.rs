@@ -212,6 +212,19 @@ fn read_entry<R: Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, name: &
 
 /// Identidade de um jar. Qualquer falha (zip inválido, sem metadados) vira
 /// `JarIdentity::default()` — identificar é um bônus, nunca motivo de erro.
+/// Mods que só existem para a tela/renderização do jogador, mesmo quando o jar NÃO declara isso (muitos mods
+/// Forge não marcam `side=CLIENT`, e aí o servidor carrega a classe do cliente e cai na subida). Lista de ids
+/// conservadora, comparada sem diferenciar maiúsculas.
+const KNOWN_CLIENT_ONLY_IDS: &[&str] = &[
+    "betterf3", "oculus", "holdmyitems", "sodium", "iris", "indium", "embeddium", "rubidium", "entityculling",
+    "dynamic_fps", "modmenu", "fancymenu", "mousetweaks", "notenoughanimations", "enhancedblockentities",
+    "skinlayers3d", "continuity", "firstperson",
+];
+
+pub(crate) fn is_known_client_only(mod_id: &str) -> bool {
+    KNOWN_CLIENT_ONLY_IDS.iter().any(|k| k.eq_ignore_ascii_case(mod_id))
+}
+
 pub(crate) fn identify_jar(path: &Path) -> JarIdentity {
     let Ok(file) = File::open(path) else { return JarIdentity::default() };
     let Ok(mut archive) = zip::ZipArchive::new(file) else { return JarIdentity::default() };
@@ -238,6 +251,7 @@ pub(crate) fn identify_jar(path: &Path) -> JarIdentity {
             "forge" | "neoforge" => mods_toml_client_only(&text),
             _ => false,
         };
+        let client_only = client_only || is_known_client_only(&id);
         return JarIdentity { mod_id: Some(id), version, loader: Some(loader.to_string()), client_only };
     }
     JarIdentity::default()
@@ -580,6 +594,17 @@ version="9"
         assert_eq!(safe_manifest_dir("../../AppData/x.jar"), "AppData");
         assert_eq!(safe_manifest_dir("C:/Windows/x.jar"), "Windows");
         assert_eq!(safe_manifest_dir("so-arquivo.jar"), "");
+    }
+
+    #[test]
+    fn reconhece_pelo_id_mods_so_de_cliente_que_nao_declaram_isso() {
+        // Forge: muitos mods de tela/sombras não marcam side=CLIENT no mods.toml, mas o servidor cai ao carregá-los.
+        for id in ["betterf3", "Oculus", "HOLDMYITEMS", "sodium", "iris", "embeddium"] {
+            assert!(is_known_client_only(id), "{id}");
+        }
+        for id in ["lithium", "ferritecore", "jei", "create", "minecraft"] {
+            assert!(!is_known_client_only(id), "{id}");
+        }
     }
 
     #[test]

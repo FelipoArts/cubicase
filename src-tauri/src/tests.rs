@@ -1711,3 +1711,143 @@ fn probe_dir_write_distingue_ok_de_pasta_invalida() {
     let out = probe_dir_write(&file.join("dentro"));
     assert_ne!(out, "ok");
 }
+
+// ------------------------------------------------------------
+// Mods só de cliente: ficam desativados no servidor, mas o convidado os recebe
+// ------------------------------------------------------------
+
+fn cached(path: &std::path::Path) -> CachedModResolution {
+    let m = fs::metadata(path).unwrap();
+    let mtime = m.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    CachedModResolution { size_bytes: m.len(), mtime_secs: mtime, sha1: "a".repeat(40), source: "unknown".into(), url: None }
+}
+
+/// Servidor com: servidor.jar ativo, betterf3.jar.disabled (só de cliente, listado), antigo.jar.disabled (desligado por outro motivo).
+fn server_with_client_mods(tmp: &TempDir) {
+    let mods = tmp.path().join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    fs::write(mods.join("lithium.jar"), b"lithium").unwrap();
+    fs::write(mods.join("betterf3.jar.disabled"), b"betterf3").unwrap();
+    fs::write(mods.join("antigo.jar.disabled"), b"antigo").unwrap();
+    fs::write(tmp.path().join("cubicase-client-mods.json"), r#"{"version":1,"mods":["betterf3.jar"]}"#).unwrap();
+    // cache preenchido: o teste não pode depender de rede (Modrinth)
+    let mut cache = std::collections::HashMap::new();
+    cache.insert("lithium.jar".to_string(), cached(&mods.join("lithium.jar")));
+    cache.insert("betterf3.jar.disabled".to_string(), cached(&mods.join("betterf3.jar.disabled")));
+    write_mods_cache(tmp.path(), &cache);
+}
+
+#[test]
+fn convidado_recebe_o_mod_so_de_cliente_desativado_e_nao_o_que_o_host_desligou_por_outro_motivo() {
+    let tmp = TempDir::new().unwrap();
+    server_with_client_mods(&tmp);
+    let mut list = resolve_server_mods(tmp.path()).unwrap();
+    list.sort_by(|a, b| a.filename.cmp(&b.filename));
+    let names: Vec<_> = list.iter().map(|m| (m.filename.as_str(), m.client_only)).collect();
+    assert_eq!(names, vec![("betterf3.jar", true), ("lithium.jar", false)], "antigo.jar.disabled não vai para o convidado");
+}
+
+#[test]
+fn mod_so_de_cliente_que_voltou_a_ficar_ativo_aparece_uma_vez_como_mod_normal() {
+    let tmp = TempDir::new().unwrap();
+    server_with_client_mods(&tmp);
+    let mods = tmp.path().join("mods");
+    fs::rename(mods.join("betterf3.jar.disabled"), mods.join("betterf3.jar")).unwrap();
+    let mut cache = read_mods_cache(tmp.path());
+    cache.insert("betterf3.jar".to_string(), cached(&mods.join("betterf3.jar")));
+    write_mods_cache(tmp.path(), &cache);
+    let list = resolve_server_mods(tmp.path()).unwrap();
+    let f3: Vec<_> = list.iter().filter(|m| m.filename == "betterf3.jar").collect();
+    assert_eq!(f3.len(), 1);
+    assert!(!f3[0].client_only);
+}
+
+#[test]
+fn rota_de_arquivo_serve_o_disabled_so_para_mod_listado_como_so_de_cliente() {
+    let tmp = TempDir::new().unwrap();
+    server_with_client_mods(&tmp);
+    let mods = tmp.path().join("mods");
+    assert_eq!(mod_file_path(tmp.path(), "betterf3.jar"), mods.join("betterf3.jar.disabled"));
+    assert_eq!(mod_file_path(tmp.path(), "lithium.jar"), mods.join("lithium.jar"));
+    // desligado por outro motivo: continua sem ser servido pelo nome do .jar
+    assert_eq!(mod_file_path(tmp.path(), "antigo.jar"), mods.join("antigo.jar"));
+}
+
+#[test]
+fn lista_de_mods_so_de_cliente_ignora_nomes_perigosos_e_arquivo_quebrado() {
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("cubicase-client-mods.json"),
+        r#"{"version":1,"mods":["ok.jar","../fora.jar","sub/dir.jar","nota.txt"]}"#,
+    )
+    .unwrap();
+    let set = read_client_mods(tmp.path());
+    assert_eq!(set.len(), 1);
+    assert!(set.contains("ok.jar"));
+    fs::write(tmp.path().join("cubicase-client-mods.json"), "{ quebrado").unwrap();
+    assert!(read_client_mods(tmp.path()).is_empty());
+}
+
+#[tokio::test]
+async fn mrpack_mantem_o_mod_que_o_pack_marca_como_sem_suporte_no_servidor() {
+    use std::io::Write as _;
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("pack.mrpack");
+    let index = r#"{"formatVersion":1,"game":"minecraft","name":"P","versionId":"1","dependencies":{"minecraft":"1.20.1","forge":"47.2.0"},
+      "files":[
+        {"path":"mods/servidor.jar","hashes":{"sha1":"aa"},"downloads":["https://cdn.modrinth.com/a.jar"],"fileSize":1,"env":{"client":"required","server":"required"}},
+        {"path":"mods/oculus.jar","hashes":{"sha1":"bb"},"downloads":["https://cdn.modrinth.com/b.jar"],"fileSize":1,"env":{"client":"required","server":"unsupported"}}
+      ]}"#;
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    zip.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(index.as_bytes()).unwrap();
+    zip.finish().unwrap();
+    let summary = read_modpack_manifest(path.to_string_lossy().to_string()).await.unwrap();
+    let by_name: Vec<_> = summary.modrinth_files.iter().map(|f| (f.path.as_str(), f.client_only)).collect();
+    assert_eq!(by_name, vec![("servidor.jar", false), ("oculus.jar", true)]);
+}
+
+/// Cria um .jar (zip) mínimo com os arquivos dados — para o jar "declarar" que é só de cliente.
+fn make_test_jar(path: &std::path::Path, files: &[(&str, &str)]) {
+    use std::io::Write as _;
+    let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for (entry, content) in files {
+        zip.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+#[test]
+fn servidor_configurado_antes_da_lista_tambem_entrega_o_jar_desativado_que_se_declara_so_de_cliente() {
+    let tmp = TempDir::new().unwrap();
+    let mods = tmp.path().join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    // sem cubicase-client-mods.json: o host desativou antes de esta versão existir
+    make_test_jar(&mods.join("shaders.jar.disabled"), &[("fabric.mod.json", r#"{"id":"shaders","version":"1","environment":"client"}"#)]);
+    make_test_jar(&mods.join("outro.jar.disabled"), &[("fabric.mod.json", r#"{"id":"outro","version":"1","environment":"*"}"#)]);
+    let mut cache = std::collections::HashMap::new();
+    cache.insert("shaders.jar.disabled".to_string(), cached(&mods.join("shaders.jar.disabled")));
+    write_mods_cache(tmp.path(), &cache);
+
+    let list = resolve_server_mods(tmp.path()).unwrap();
+    let names: Vec<_> = list.iter().map(|m| (m.filename.as_str(), m.client_only)).collect();
+    assert_eq!(names, vec![("shaders.jar", true)], "o que o jar não declara como de cliente fica de fora");
+    assert_eq!(mod_file_path(tmp.path(), "shaders.jar"), mods.join("shaders.jar.disabled"));
+    assert_eq!(mod_file_path(tmp.path(), "outro.jar"), mods.join("outro.jar"));
+}
+
+#[test]
+fn mod_conhecido_como_so_de_cliente_pelo_id_tambem_vai_para_o_convidado() {
+    let tmp = TempDir::new().unwrap();
+    let mods = tmp.path().join("mods");
+    fs::create_dir_all(&mods).unwrap();
+    // Forge sem `side=CLIENT` no mods.toml (como Oculus/BetterF3): só o id entrega que é de cliente
+    make_test_jar(&mods.join("oculus-1.6.jar.disabled"), &[("META-INF/mods.toml", "[[mods]]\nmodId=\"oculus\"\nversion=\"1.6\"\n")]);
+    let mut cache = std::collections::HashMap::new();
+    cache.insert("oculus-1.6.jar.disabled".to_string(), cached(&mods.join("oculus-1.6.jar.disabled")));
+    write_mods_cache(tmp.path(), &cache);
+    let list = resolve_server_mods(tmp.path()).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].filename.as_str(), list[0].client_only), ("oculus-1.6.jar", true));
+}

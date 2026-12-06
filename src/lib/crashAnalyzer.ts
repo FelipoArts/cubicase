@@ -22,10 +22,18 @@
 import { explainRamAllocation, type ResourceSnapshot } from "@/lib/resourceDiagnostics";
 import { t, type TKey } from "@/i18n";
 
+/** Pistas do crash sobre quais mods são só de cliente (ids e/ou nomes de arquivo .jar), para o app poder desativá-los. */
+export interface ClientOnlyHints {
+  modIds: string[];
+  files: string[];
+}
+
 export interface CrashAnalysis {
   code: string;
   title: string;
   message: string;
+  /** Só na regra de "mod só de cliente no servidor". */
+  clientOnlyHints?: ClientOnlyHints;
 }
 
 interface CrashRule {
@@ -40,7 +48,36 @@ function firstMatch(text: string, pattern: RegExp): string | null {
   return m ? m[1]?.trim() ?? null : null;
 }
 
+/** Sinais clássicos de um mod só de cliente carregado num servidor (classes gráficas do Minecraft que não existem lá). */
+const CLIENT_ONLY_SIGNS =
+  /for invalid dist DEDICATED_SERVER|Attempted to load class net\/minecraft\/client|(ClassNotFoundException|NoClassDefFoundError):\s*(net[./]minecraft[./]client|com[./]mojang[./]blaze3d)|Dist\.CLIENT.*dedicated server/i;
+
+/**
+ * Tira do texto do crash os mods suspeitos: "Suspected Mods: Nome (id), Outro (id2)" (relatório do Forge) e as linhas
+ * "Mod File: ....jar". Sem repetir, e sem o próprio Minecraft/Forge.
+ */
+export function extractClientOnlyHints(text: string): ClientOnlyHints {
+  const modIds = new Set<string>();
+  const files = new Set<string>();
+  const suspected = text.match(/Suspected Mods?:\s*([^\r\n]+)/i)?.[1] ?? "";
+  for (const m of suspected.matchAll(/\(([\w.\-]+)\)/g)) modIds.add(m[1].toLowerCase());
+  // O caminho do jar pode vir com "/" ou "\" (Windows): fica só o nome do arquivo.
+  for (const m of text.matchAll(/Mod File:\s*[^\r\n]*?([^\\/\r\n]+\.jar)\s*$/gim)) files.add(m[1].trim());
+  for (const skip of ["minecraft", "forge", "neoforge", "fml", "javafml", "mixin", "fabricloader", "fabric-loader"]) modIds.delete(skip);
+  return { modIds: [...modIds], files: [...files] };
+}
+
 const RULES: CrashRule[] = [
+  {
+    code: "client_only_mod",
+    title: "crash.clientMod.title",
+    test: (t) => CLIENT_ONLY_SIGNS.test(t),
+    build: (text) => {
+      const { modIds, files } = extractClientOnlyHints(text);
+      const names = [...(files.length ? files : modIds)].slice(0, 6).join(", ");
+      return names ? t("crash.clientMod.withNames", { names }) : t("crash.clientMod.noNames");
+    },
+  },
   {
     code: "watchdog_hang",
     title: "crash.watchdog.title",
@@ -101,7 +138,9 @@ export function analyzeCrashText(text: string | null | undefined, resources: Res
   if (!text) return null;
   for (const rule of RULES) {
     if (rule.test(text)) {
-      return { code: rule.code, title: t(rule.title), message: rule.build(text, resources) };
+      const analysis: CrashAnalysis = { code: rule.code, title: t(rule.title), message: rule.build(text, resources) };
+      if (rule.code === "client_only_mod") analysis.clientOnlyHints = extractClientOnlyHints(text);
+      return analysis;
     }
   }
   return null;
