@@ -54,6 +54,7 @@ export function useGuestController({
     addKnownServer,
     removeKnownServer,
     updateKnownServerStatus,
+    updateKnownServerInfo,
     localServers,
     guestConnectedShortCode: connectedShortCode,
     setGuestConnectedShortCode: setConnectedShortCode,
@@ -449,6 +450,19 @@ export function useGuestController({
           noteServerIconHash(server.shortCode, envelope?.data?.server?.iconHash);
           // Cor, etiquetas, recado e banner que o host escolheu para o servidor.
           noteServerLook(server.shortCode, envelope?.data?.server?.look);
+          // O host pode trocar o endereço personalizado (Plus), o nome ou a versão depois que este convidado
+          // adicionou o servidor: sem reler aqui, a lista ficava para sempre com o endereço de quando foi adicionado.
+          const meta = envelope?.data?.server;
+          if (meta && typeof meta === "object") {
+            updateKnownServerInfo(server.shortCode, {
+              connectName: "connectName" in meta ? (meta.connectName ?? null) : undefined,
+              name: typeof meta.name === "string" && meta.name ? meta.name : undefined,
+              version: typeof meta.version === "string" && meta.version ? meta.version : undefined,
+              serverType: typeof meta.serverType === "string" && meta.serverType ? meta.serverType : undefined,
+              forgeVersion: "forgeVersion" in meta ? (meta.forgeVersion ?? null) : undefined,
+              modLoaderVersion: "modLoaderVersion" in meta ? (meta.modLoaderVersion ?? null) : undefined,
+            });
+          }
           updateKnownServerStatus(
             server.shortCode,
             status,
@@ -476,7 +490,7 @@ export function useGuestController({
 
     setLastRefreshTime(new Date());
     if (!silent) setIsRefreshing(false);
-  }, [updateKnownServerStatus]);
+  }, [updateKnownServerStatus, updateKnownServerInfo]);
 
   // Atualizar status de todos os servidores conhecidos ao abrir. Disparado
   // via setTimeout (não chamado direto no corpo do efeito) porque

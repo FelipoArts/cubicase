@@ -15,6 +15,8 @@ export interface CrashInfo {
   title: string;
   message: string;
   detail?: string;
+  /** O log apontou mods só de cliente: o banner de crash oferece desativá-los (ids e/ou arquivos citados no log). */
+  clientOnlyHints?: { modIds: string[]; files: string[] };
 }
 
 // Usuário autenticado via Supabase (ver src/lib/auth.ts) — só um espelho
@@ -25,6 +27,20 @@ export interface CrashInfo {
 export interface AuthUser {
   id: string;
   email: string;
+}
+
+/** Campos de um servidor conhecido que o host pode alterar depois de o convidado tê-lo adicionado. */
+export type KnownServerInfoPatch = Partial<Pick<KnownServer, "connectName" | "name" | "version" | "serverType" | "forgeVersion" | "modLoaderVersion" | "maxPlayers">>;
+
+/** Aplica o patch só nos campos que realmente mudam; devolve o MESMO objeto se nada mudou (evita regravar e re-renderizar). */
+export function applyKnownServerInfoPatch(server: KnownServer, patch: KnownServerInfoPatch): KnownServer {
+  let next: KnownServer | null = null;
+  for (const key of Object.keys(patch) as (keyof KnownServerInfoPatch)[]) {
+    const value = patch[key];
+    if (value === undefined || server[key] === value) continue;
+    next = { ...(next ?? server), [key]: value };
+  }
+  return next ?? server;
 }
 
 // Servidor conhecido na biblioteca do guest
@@ -209,6 +225,8 @@ interface AppSettings {
   addKnownServer: (server: KnownServer) => void;
   removeKnownServer: (shortCode: string) => void;
   updateKnownServerStatus: (shortCode: string, status: ServerStatus, minecraftStatus?: ServerStatus | null, currentPlayers?: number) => void;
+  /** Atualiza o que o host pode mudar depois que o convidado adicionou o servidor (endereço personalizado, nome, versão...). Só regrava se algo mudou. */
+  updateKnownServerInfo: (shortCode: string, patch: KnownServerInfoPatch) => void;
   addImportedServerPath: (path: string) => void;
   removeImportedServerPath: (path: string) => void;
   setLogs: (logs: string[] | ((prev: string[]) => string[])) => void;
@@ -338,6 +356,15 @@ export const useAppStore = create<AppSettings>()(
       removeKnownServer: (shortCode) => set((state) => ({
         knownServers: state.knownServers.filter(s => s.shortCode !== shortCode),
       })),
+      updateKnownServerInfo: (shortCode, patch) => set((state) => {
+        const index = state.knownServers.findIndex((s) => s.shortCode === shortCode);
+        if (index < 0) return state;
+        const updated = applyKnownServerInfoPatch(state.knownServers[index], patch);
+        if (updated === state.knownServers[index]) return state;
+        const knownServers = [...state.knownServers];
+        knownServers[index] = updated;
+        return { knownServers };
+      }),
       updateKnownServerStatus: (shortCode, status, minecraftStatus, currentPlayers) => set((state) => ({
         knownServers: state.knownServers.map(s => {
           if (s.shortCode !== shortCode) return s;

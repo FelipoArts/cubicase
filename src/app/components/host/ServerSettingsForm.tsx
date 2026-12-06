@@ -571,7 +571,7 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
                           type="button"
                           onClick={handleRemoveSlug}
                           disabled={slugSubmitting}
-                          className="text-xs font-semibold text-rose-500 hover:text-rose-600 disabled:opacity-50 transition-colors cursor-pointer"
+                          className="text-xs font-semibold text-theme-secondary hover:text-theme-primary underline underline-offset-2 disabled:opacity-50 transition-colors cursor-pointer"
                         >
                           {t("config.slug.reset")}
                         </button>
@@ -649,7 +649,7 @@ export function ServerSettingsForm({ serverDir, serverName, isImported, existing
                           type="button"
                           onClick={handleRemoveConnectName}
                           disabled={connectNameSubmitting}
-                          className="text-xs font-semibold text-rose-500 hover:text-rose-600 disabled:opacity-50 transition-colors cursor-pointer"
+                          className="text-xs font-semibold text-theme-secondary hover:text-theme-primary underline underline-offset-2 disabled:opacity-50 transition-colors cursor-pointer"
                         >
                           {t("config.connect.reset")}
                         </button>
