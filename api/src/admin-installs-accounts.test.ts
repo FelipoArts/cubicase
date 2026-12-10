@@ -1,6 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
-import { recordInstallPing, summarizeInstalls, listInstalls, INSTALL_PREFIX, type InstallMeta } from "./installs";
+import { recordInstallPing, summarizeInstalls, versionAtLeast, listInstalls, INSTALL_PREFIX, type InstallMeta } from "./installs";
 import { recordAudit, listAudit } from "./admin-audit";
 import { resetOverviewCache, handleAdminRequest } from "./admin";
 
@@ -70,20 +70,36 @@ describe("funil, retenção, sumiram e falhas", () => {
   const m = (f: number, l: number, v: string, s = 0, e = 0): InstallMeta => ({ f: new Date(f).toISOString(), l: new Date(l).toISOString(), v, o: "windows", s, e });
   it("calcula cada bloco", () => {
     const items = [
-      m(T0 - 30 * DAY, T0 - 1000, "0.8.4", 1 | 2 | 4 | 8 | 16),         // ativa, foi até o fim
-      m(T0 - 30 * DAY, T0 - 29 * DAY, "0.8.4", 1 | 2, 2),               // sumiu: parou em "Criou servidor", com falha
+      m(T0 - 30 * DAY, T0 - 1000, "0.8.11", 1 | 2 | 4 | 8 | 16),         // ativa, foi até o fim
+      m(T0 - 30 * DAY, T0 - 29 * DAY, "0.8.11", 1 | 2, 2),               // sumiu: parou em "Criou servidor", com falha
       m(T0 - 30 * DAY, T0 - 30 * DAY + 3600_000, "0.8.3", 0),           // sumiu: só abriu
-      m(T0 - 1 * DAY, T0 - 1000, "0.8.4", 1),                           // nova
+      m(T0 - 1 * DAY, T0 - 1000, "0.8.11", 1),                           // nova
     ];
     const s = summarizeInstalls(items, T0);
-    expect(s.funnel.map((x) => x.count)).toEqual([4, 3, 2, 0, 1, 1, 1]);
-    expect(s.guestFunnel.map((x) => x.count)).toEqual([4, 0, 0]);
+    // O item "0.8.3" (só abriu) não manda marcos: fica fora do funil, que mede só quem tem a versão 0.8.11 ou mais nova.
+    expect(s.funnel.map((x) => x.count)).toEqual([3, 3, 2, 0, 1, 1, 1]);
+    expect(s.funnelBase).toBe(3);
+    expect(s.guestFunnel.map((x) => x.count)).toEqual([3, 0, 0]);
     expect(s.gone.total).toBe(2);
     expect(s.gone.byStage.map((x) => x.label).sort()).toEqual(["Criou/instalou um servidor", "Só abriu o app"]);
     expect(s.errors.find((x) => x.key === "server_start_failed")).toMatchObject({ installs: 1, gone: 1 });
     const old = s.retention.find((r) => r.size === 3)!;
     expect([old.d1, old.d7, old.d14]).toEqual([2, 1, 1]); // 1 dia: duas voltaram; 7 e 14 dias: só a ativa
     expect(s.retention.find((r) => r.size === 1)!.d7).toBeNull(); // coorte nova demais para medir 7 dias
+  });
+});
+
+describe("versão que mede cada tabela", () => {
+  const m = (v: string, e = 0): InstallMeta => ({ f: new Date(T0 - 5 * DAY).toISOString(), l: new Date(T0 - 1000).toISOString(), v, o: "windows", s: 0, e });
+  it("compara versões numericamente (0.8.9 < 0.8.11)", () => {
+    expect(versionAtLeast("0.8.11", "0.8.11")).toBe(true);
+    expect(versionAtLeast("0.8.9", "0.8.11")).toBe(false);
+    expect(versionAtLeast("0.10.0", "0.8.11")).toBe(true);
+  });
+  it("conta o tipo de falha novo e diz em quantas instalações ele pode ser medido", () => {
+    const s = summarizeInstalls([m("0.8.12"), m("0.8.13", 16), m("0.8.13")], T0);
+    expect(s.errors.find((x) => x.key === "prepare_failed")).toMatchObject({ installs: 1, since: "0.8.13", base: 2 });
+    expect(s.errors.find((x) => x.key === "install_failed")).toMatchObject({ since: "0.8.4", base: 3 });
   });
 });
 

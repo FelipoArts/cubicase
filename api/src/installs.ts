@@ -35,11 +35,24 @@ export const MILESTONE_BITS = [
   { key: 'guest_added', bit: 64, label: 'Adicionou o servidor de um amigo', group: 'guest' },
   { key: 'guest_connected', bit: 128, label: 'Entrou no servidor de um amigo', group: 'guest' },
 ] as const;
+/**
+ * Versão do app a partir da qual cada grupo de bits é enviado. Instalações mais antigas nunca mandam esses bits, então
+ * contá-las como "não alcançou" distorce os percentuais: cada tabela só compara quem tem a versão que mede aquilo.
+ */
+export const FUNNEL_FROM = '0.8.11';   // marcos de quem hospeda e de quem só joga (os últimos bits entraram na 0.8.11)
+export const ERRORS_FROM = '0.8.4';    // falhas (o tipo prepare_failed é da 0.8.13, ver ERROR_BITS.since)
+export function versionAtLeast(v: string, min: string): boolean {
+  const a = versionKey(v), b = versionKey(min);
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return true;
+}
+
 export const ERROR_BITS = [
   { key: 'install_failed', bit: 1, label: 'Falha ao criar/instalar o servidor' },
   { key: 'server_start_failed', bit: 2, label: 'Servidor não subiu' },
   { key: 'connection_failed', bit: 4, label: 'Conexão com amigos falhou' },
   { key: 'update_failed', bit: 8, label: 'Atualização do app falhou' },
+  { key: 'prepare_failed', bit: 16, label: 'Preparar e jogar falhou (convidado)', since: '0.8.13' },
 ] as const;
 const MASK_MAX = 1 << 8;
 function mask(v: unknown): number {
@@ -105,9 +118,11 @@ export function summarizeInstalls(items: InstallMeta[], now: number) {
   }
   // Funil: quantas instalações (ativas ou não) já alcançaram cada etapa.
   // Dois caminhos: quem hospeda e quem só entra no servidor de um amigo (cada etapa de um funil só se compara com o seu).
+  // Só entram aqui as instalações que já têm a versão que envia todos os marcos (as outras não podem ter alcançado nada).
+  const cohort = items.filter((i) => versionAtLeast(i.v, FUNNEL_FROM));
   const stages = (group: 'host' | 'guest') => [
-    { key: 'installed', label: 'Instalou e abriu o app', count: items.length },
-    ...MILESTONE_BITS.filter((m) => m.group === group).map((m) => ({ key: m.key, label: m.label, count: items.filter((i) => ((i.s ?? 0) & m.bit) !== 0).length })),
+    { key: 'installed', label: `Instalou e abriu o app (versão ${FUNNEL_FROM} ou mais nova)`, count: cohort.length },
+    ...MILESTONE_BITS.filter((m) => m.group === group).map((m) => ({ key: m.key, label: m.label, count: cohort.filter((i) => ((i.s ?? 0) & m.bit) !== 0).length })),
   ];
   const funnel = stages('host');
   const guestFunnel = stages('guest');
@@ -145,8 +160,9 @@ export function summarizeInstalls(items: InstallMeta[], now: number) {
   }
   // Falhas: de quem passou por cada tipo, quantos sumiram (compara com a taxa geral para ver o que mais expulsa).
   const errors = ERROR_BITS.map((m) => {
+    const since = 'since' in m ? m.since : ERRORS_FROM;
     const hit = items.filter((i) => ((i.e ?? 0) & m.bit) !== 0);
-    return { key: m.key, label: m.label, installs: hit.length, gone: hit.filter((i) => now - Date.parse(i.l) > 14 * DAY_MS).length };
+    return { key: m.key, label: m.label, installs: hit.length, gone: hit.filter((i) => now - Date.parse(i.l) > 14 * DAY_MS).length, since, base: items.filter((i) => versionAtLeast(i.v, since)).length };
   });
   const versions = [...byVersion].map(([version, count]) => ({ version, count }))
     .sort((a, b) => {
@@ -162,6 +178,8 @@ export function summarizeInstalls(items: InstallMeta[], now: number) {
     newPerDay: [...perDay].map(([date, count]) => ({ date, count })),
     funnel,
     guestFunnel,
+    funnelFrom: FUNNEL_FROM,
+    funnelBase: cohort.length,
     retention,
     gone: {
       total: gone.length,

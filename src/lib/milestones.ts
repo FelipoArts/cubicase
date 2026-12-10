@@ -23,6 +23,7 @@ export const ERRORS = {
   server_start_failed: 2,  // o servidor não subiu
   connection_failed: 4,    // a conexão com os amigos falhou
   update_failed: 8,        // a atualização do app falhou
+  prepare_failed: 16,      // "Preparar e jogar" do convidado falhou (lista de mods, download, Java...)
 } as const;
 export type ErrorKind = keyof typeof ERRORS;
 

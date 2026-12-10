@@ -12,7 +12,7 @@ import { fetch } from "@tauri-apps/plugin-http";
 import { join } from "@tauri-apps/api/path";
 import { useAppStore, type KnownServer, type ServerStatus } from "@/app/store";
 import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
-import { markMilestone } from "@/lib/milestones";
+import { markError, markMilestone } from "@/lib/milestones";
 import { notify, serverLabel } from "@/lib/notifications";
 import { pushDiagnostic } from "@/app/diagnostics";
 import { installFabricClient, installForgeClient, getInstanceDir, getLocalServerPort, findInstalledFabricVersion, findInstalledForgeVersion } from "@/lib/clientSetup";
@@ -146,6 +146,7 @@ export function useGuestController({
   };
 
   const patchPrepState = (shortCode: string, patch: Partial<PrepState>) => {
+    if (patch.phase === "error") markError("prepare_failed"); // só o tipo da falha vai para a contagem anônima
     setPrepStates(prev => ({ ...prev, [shortCode]: { ...(prev[shortCode] ?? INITIAL_PREP_STATE), ...patch } }));
   };
 
