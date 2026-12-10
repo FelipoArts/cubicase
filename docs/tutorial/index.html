@@ -163,11 +163,19 @@
     Isso só define qual aba abre primeiro, e você muda depois em <span class="ui">Configurações → Início</span>.
   </p>
 
+  <h3>A pergunta do Firewall do Windows</h3>
+  <p>
+    Na primeira vez que você hospedar ou entrar em um servidor, o Windows pode mostrar uma janela do Firewall perguntando se o programa <strong>Cubicase</strong> pode usar a rede. Clique em <span class="ui">Permitir</span>: é isso que deixa a conexão direta com seus amigos funcionar. Se você recusou sem querer e ninguém consegue conectar, abra o Firewall do Windows, vá em <em>Permitir um aplicativo</em> e marque o Cubicase, ou siga o checklist de <a href="#problemas-conexao">Ninguém consegue entrar</a>.
+  </p>
+
   <h3>Atualizações</h3>
   <p>
     O Cubicase verifica novas versões sozinho. Quando há uma, aparece um aviso "Nova versão disponível" com o botão
     <span class="ui">Atualizar e reiniciar</span>. O app baixa a atualização, mostra o progresso e reinicia. Se falhar, ele avisa e você pode tentar mais tarde.
     O número da versão instalada aparece no rodapé de <span class="ui">Configurações</span>.
+  </p>
+  <p>
+    Ao abrir o app, o Cubicase confere se há versão nova <strong>antes de mostrar a tela</strong>. Havendo, ele baixa, instala e reinicia sozinho (como a Steam faz), então quem abre o app já usa a versão mais recente. Se você estiver sem internet, se a rede estiver lenta (o limite é de poucos segundos) ou se a instalação falhar, o app abre normalmente na versão atual e tenta de novo depois. Com o app já aberto, por exemplo hospedando por horas, nada reinicia sozinho: continua só o aviso abaixo.
   </p>
   <p>
     O aviso pode ser dispensado, mas o botão <span class="ui">Atualizar</span> continua na barra superior enquanto houver uma versão nova. Se a instalação falhar, ele muda para <span class="ui">Tentar de novo</span>: o app confere de novo se há atualização e tenta instalar, sem precisar fechar e abrir o programa. Depois de uma falha, ele fica desativado por alguns segundos para não sobrecarregar o servidor, e cliques repetidos são ignorados.
@@ -195,7 +203,7 @@
   <p>Ao escolher um servidor no menu, aparecem:</p>
   <ul>
     <li><strong>Cabeçalho:</strong> nome, tipo e versão, status (Online, Iniciando, Parando, Crash, Offline), o código de convite (clique para copiar) e o botão <span class="ui">Iniciar Servidor</span> / <span class="ui">Parar Servidor</span>.</li>
-    <li><strong>Abas:</strong> <span class="ui">Visão geral</span> (convite para os amigos, jogadores online, uso de memória e CPU e atalhos), <span class="ui">Jogadores</span>, <span class="ui">Mundo</span> (mundo e backups), <span class="ui">Mods</span> ou <span class="ui">Plugins</span> (só em servidores que aceitam), <span class="ui">Desempenho</span> e <span class="ui">Configurações</span> (regras do jogo, link e endereço, Discord, pasta e exclusão do servidor).</li>
+    <li><strong>Abas:</strong> <span class="ui">Visão geral</span> (convite para os amigos, jogadores online, uso de memória e CPU e atalhos), <span class="ui">Jogadores</span>, <span class="ui">Mundo</span> (mundo e backups), <span class="ui">Mods</span> ou <span class="ui">Plugins</span> (só em servidores que aceitam), <span class="ui">Conteúdo</span> (texturas e shaders que os convidados recebem; veja <a href="#conteudo-convidado">Texturas e shaders</a>), <span class="ui">Desempenho</span> e <span class="ui">Configurações</span> (regras do jogo, link e endereço, Discord, pasta e exclusão do servidor).</li>
     <li><strong>Console:</strong> uma faixa fixa na parte de baixo da tela, com as abas <span class="ui">Minecraft</span> e <span class="ui">Conexão</span> e o campo para enviar comandos. Clique na barra dela para abrir ou recolher.</li>
   </ul>
 
@@ -513,6 +521,33 @@
     <strong>Dica de diagnóstico</strong>
     <p>Servidor travando depois de instalar algo? Desabilite os últimos mods adicionados, um de cada vez, e reinicie. Veja também <a href="#crashes">Erros comuns</a>.</p>
   </div>
+  <h3>Mods só de cliente</h3>
+  <p>Alguns mods (sombras, minimapa, melhorias de tela) só funcionam no jogo de quem joga e costumam derrubar o servidor ao iniciar. O Cubicase reconhece esses mods: na aba <span class="ui">Mods</span> aparece um aviso com o botão para <span class="ui">Desativar mods só de cliente</span> e, se o servidor cair por causa de um deles, o motivo aparece nos diagnósticos. Desativados no servidor, eles <strong>continuam sendo entregues aos convidados</strong> em <span class="ui">Preparar e jogar</span>. Em um mod desativado, dá para escolher se os convidados recebem ou não.</p>
+</article>
+
+<article class="tut-article" id="conteudo-convidado" data-title="Texturas e shaders para os convidados" data-group="Hospedando (Host)">
+  <span class="tut-tag is-basic">Básico</span>
+  <span class="tut-tag is-mid">Intermediário</span>
+  <h2>Texturas e shaders para os convidados</h2>
+  <p class="tut-lead">Escolha o visual do servidor e os convidados recebem tudo ao clicar em <span class="ui">Preparar e jogar</span>.</p>
+
+  <h3>Como adicionar</h3>
+  <ol class="tut-steps">
+    <li>Abra a aba <span class="ui">Conteúdo</span> do servidor e escolha <span class="ui">Texturas</span> ou <span class="ui">Shaders</span>.</li>
+    <li>Clique em <span class="ui">Adicionar da Modrinth</span>: uma janela com busca mostra só o que serve para a versão do Minecraft do servidor. Ela fica aberta depois de adicionar, para você pegar vários de uma vez.</li>
+    <li>Ou clique em <span class="ui">Enviar arquivo</span> para usar um .zip seu (até 600 MB).</li>
+  </ol>
+  <p>Cada item da lista mostra de onde veio (Modrinth ou arquivo seu) e tem <span class="ui">Remover</span> e a opção <span class="ui">Ativar ao entrar</span>. Ligada, o convidado já entra usando o item (ele pode desmarcar ao preparar). Desligada, ele recebe o arquivo e escolhe se usa. Um resumo no topo mostra quanto o convidado baixa a mais, além dos mods.</p>
+
+  <h3>O que o servidor faz com isso</h3>
+  <p>Nada: texturas e shaders não rodam no servidor, só no jogo de quem joga. Eles ficam guardados na pasta do servidor e são entregues pelo Cubicase.</p>
+
+  <h3>Shaders precisam de um mod</h3>
+  <p>Shaders só funcionam com um mod de shaders no jogo: o <strong>Iris</strong> (Fabric) ou o <strong>Oculus</strong> (Forge e NeoForge). Inclua-o nos mods do servidor (como mod só de cliente) para os convidados o receberem. Quando o item está com <span class="ui">Ativar ao entrar</span> ligado, o Cubicase já deixa o shader selecionado; se não conseguir, ele avisa para escolher dentro do jogo, em <em>Opções → Shaders</em>.</p>
+  <div class="tut-callout">
+    <strong>Quem entra com um Cubicase mais antigo</strong>
+    <p>Convidados em versões anteriores ao 0.8.12 não veem essa lista e entram só com os mods, sem erro.</p>
+  </div>
 </article>
 
 <article class="tut-article" id="mundo-backups" data-title="Mundo e backups" data-group="Hospedando (Host)">
@@ -528,12 +563,13 @@
   </ol>
 
   <h3>Backups automáticos</h3>
-  <p>Configurados em <span class="ui">Configurações → Backups</span> (veja <a href="#config-app">Configurações do app</a>). Quando ligados, o Cubicase gera um backup sozinho:</p>
+  <p>Configurados em <span class="ui">Configurações → Servidores</span> (veja <a href="#config-app">Configurações do app</a>). Quando ligados, o Cubicase gera um backup sozinho:</p>
   <ul>
     <li>quando o servidor é <strong>parado</strong>;</li>
     <li>quando o servidor <strong>crasha</strong>;</li>
     <li>periodicamente em <strong>sessões longas</strong> (intervalo em horas, configurável).</li>
   </ul>
+  <p>Antes de <strong>remover ou desativar um mod</strong> que o servidor está usando, o Cubicase também guarda o mundo (no máximo um backup a cada 15 minutos), porque os blocos e itens daquele mod podem sumir do mundo para sempre quando o servidor salvar. Ele não faz isso para mods só de cliente nem para mods já desativados. Dá para desligar em <span class="ui">Configurações → Servidores → Backup antes de remover mods</span>.</p>
   <p>Ele pula sozinho se o mundo não mudou desde o último. Você define quantos backups manter (<span class="ui">Manter últimos N backups</span>): os mais antigos, automáticos ou manuais, são apagados.</p>
 
   <h3>Restaurar um backup</h3>
@@ -760,6 +796,9 @@
   </ul>
   <p>Clique em <span class="ui">Preparar agora</span> e acompanhe cada mod: <em>ok</em>, <em>Modrinth…</em>, <em>copiando…</em>, <em>host…</em> ou <em>falhou</em>.</p>
 
+  <h3>Texturas e shaders do host</h3>
+  <p>Se o host oferece texturas ou shaders, a janela mostra uma lista <em>Texturas e shaders do host</em>. O que o host marcou como <em>Ativar ao entrar</em> já vem marcado, e você pode desmarcar o que não quiser. O Cubicase baixa os arquivos, e o que você aceitou já é ativado no seu jogo. No caso de shaders que ele não consiga ativar sozinho, aparece o aviso para escolher o shader dentro do jogo, em <em>Opções → Shaders</em>. Se algum item não puder ser baixado, você entra sem ele.</p>
+
   <h3>Quando termina</h3>
   <ul>
     <li><strong>Tudo certo:</strong> "Pronto pra jogar!". Clique em <span class="ui">Abrir Minecraft</span>.</li>
@@ -836,10 +875,14 @@
   <ul>
     <li><span class="ui">Backup automático do mundo</span>: liga/desliga a geração automática (ao parar, ao crashar e periodicamente).</li>
     <li><span class="ui">Manter últimos N backups</span>: quantos guardar. Os mais antigos, automáticos ou manuais, são apagados.</li>
+    <li><span class="ui">Backup antes de remover mods</span>: guarda o mundo antes de tirar um mod que o servidor usa. Veja <a href="#mundo-backups">Mundo e backups</a>.</li>
     <li><span class="ui">Pasta dos backups</span>: onde ficam os backups de todos os servidores. Veja <a href="#mundo-backups">Mundo e backups</a>.</li>
     <li><span class="ui">Intervalo do backup de segurança (horas)</span>: em sessões longas que nunca são paradas, gera um backup extra a cada tanto de horas.</li>
   </ul>
   <p>Detalhes de como restaurar em <a href="#mundo-backups">Mundo e backups</a>.</p>
+
+  <h3>Notificações</h3>
+  <p>Em <span class="ui">Configurações → Notificações</span> você escolhe quais avisos do Windows o Cubicase mostra. Eles só aparecem quando a janela do app não está em primeiro plano, por exemplo: servidor no ar ou desligado, queda do servidor, backup concluído ou com falha, conexão que caiu e <em>Preparar e jogar</em> pronto. Os avisos essenciais vêm ligados e os opcionais vêm desligados. (As notificações do painel web, do Plus, são outra coisa: veja <a href="#painel-web">Painel web</a>.)</p>
 
   <h3>Tema e idioma</h3>
   <ul>
@@ -1301,7 +1344,13 @@
   <p>Sim. O Cubicase é gratuito e o código-fonte está disponível no GitHub (licença FSL). O <a href="#plus">Cubicase Plus</a> é uma assinatura opcional com recursos extras.</p>
 
   <h3>Preciso abrir portas no roteador?</h3>
-  <p>Não. O Cubicase conecta direto, sem precisar abrir portas e sem expor seu roteador.</p>
+  <p>Não. O Cubicase conecta direto, sem precisar abrir portas e sem expor seu roteador. Na primeira vez, o Windows pergunta sobre o Firewall: clique em <span class="ui">Permitir</span>. Se a sua rede bloquear a conexão direta, existe o plano B com o Radmin VPN.</p>
+
+  <h3>Chat de voz (Simple Voice Chat) funciona?</h3>
+  <p>Mods de voz usam UDP, e a conexão direta do Cubicase ainda não leva UDP, só o jogo e a sincronização. No plano B (Radmin VPN) funciona normalmente.</p>
+
+  <h3>Os convidados recebem texturas e shaders?</h3>
+  <p>Sim, se o host adicionar na aba <span class="ui">Conteúdo</span>. Veja <a href="#conteudo-convidado">Texturas e shaders para os convidados</a>.</p>
 
   <h3>Meus amigos precisam instalar o Cubicase?</h3>
   <p>Para entrar pelo código/link, sim: o Cubicase deles faz a conexão (e instala os mods, se houver). Só o host cria o servidor.</p>
@@ -1389,6 +1438,7 @@
         <a href="/termos/">Termos</a>
         <a href="/licencas/">Licenças</a>
         <a href="https://github.com/FelipoArts/cubicase" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://discord.gg/GePAgEFsbv" target="_blank" rel="noopener">Discord</a>
         <a href="https://github.com/FelipoArts/cubicase/releases" target="_blank" rel="noopener">Releases</a>
       </div>
     </div>

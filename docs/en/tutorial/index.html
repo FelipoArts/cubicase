@@ -163,11 +163,19 @@
     This only decides which tab opens first, and you can change it later in <span class="ui">Settings → Home</span>.
   </p>
 
+  <h3>The Windows Firewall question</h3>
+  <p>
+    The first time you host or join a server, Windows may show a Firewall window asking whether the <strong>Cubicase</strong> program can use the network. Click <span class="ui">Allow</span>: that is what lets the direct connection with your friends work. If you declined by accident and nobody can connect, open Windows Firewall, go to <em>Allow an app</em> and tick Cubicase, or follow the checklist in <a href="#problemas-conexao">Nobody can join</a>.
+  </p>
+
   <h3>Updates</h3>
   <p>
     Cubicase checks for new versions on its own. When there is one, a "New version available" notice appears with the
     <span class="ui">Update and restart</span> button. The app downloads the update, shows the progress and restarts. If it fails, it tells you and you can try again later.
     The installed version number appears at the bottom of <span class="ui">Settings</span>.
+  </p>
+  <p>
+    When you open the app, Cubicase checks for a new version <strong>before showing the screen</strong>. If there is one, it downloads, installs and restarts on its own (like Steam does), so anyone who opens the app already runs the latest version. If you are offline, the network is slow (the limit is a few seconds) or the installation fails, the app opens normally on the current version and tries again later. While the app is already open, for example hosting for hours, nothing restarts by itself: only the notice below remains.
   </p>
   <p>
     The notice can be dismissed, but the <span class="ui">Update</span> button stays in the top bar while a new version exists. If the installation fails, it changes to <span class="ui">Try again</span>: the app checks again for an update and tries to install it, with no need to close and reopen the program. After a failure, it stays disabled for a few seconds so it doesn't overload the server, and repeated clicks are ignored.
@@ -195,7 +203,7 @@
   <p>When you pick a server in the menu, you get:</p>
   <ul>
     <li><strong>Header:</strong> name, type and version, status (Online, Starting, Stopping, Crash, Offline), the invite code (click to copy) and the <span class="ui">Start Server</span> / <span class="ui">Stop Server</span> button.</li>
-    <li><strong>Tabs:</strong> <span class="ui">Overview</span> (invite for your friends, online players, memory and CPU use, shortcuts), <span class="ui">Players</span>, <span class="ui">World</span> (world and backups), <span class="ui">Mods</span> or <span class="ui">Plugins</span> (only on servers that support them), <span class="ui">Performance</span> and <span class="ui">Settings</span> (game rules, link and address, Discord, folder and deleting the server).</li>
+    <li><strong>Tabs:</strong> <span class="ui">Overview</span> (invite for your friends, online players, memory and CPU use, shortcuts), <span class="ui">Players</span>, <span class="ui">World</span> (world and backups), <span class="ui">Mods</span> or <span class="ui">Plugins</span> (only on servers that support them), <span class="ui">Content</span> (textures and shaders that guests receive; see <a href="#conteudo-convidado">Textures and shaders</a>), <span class="ui">Performance</span> and <span class="ui">Settings</span> (game rules, link and address, Discord, folder and deleting the server).</li>
     <li><strong>Console:</strong> a fixed strip at the bottom of the screen, with the <span class="ui">Minecraft</span> and <span class="ui">Connection</span> tabs and the field to send commands. Click its bar to open or collapse it.</li>
   </ul>
 
@@ -513,6 +521,33 @@
     <strong>Diagnostic tip</strong>
     <p>Server crashing after you installed something? Disable the most recently added mods one at a time and restart. See also <a href="#crashes">Common errors</a>.</p>
   </div>
+  <h3>Client-only mods</h3>
+  <p>Some mods (shaders, minimaps, screen improvements) only work in the player's game and often crash the server on startup. Cubicase recognizes these mods: the <span class="ui">Mods</span> tab shows a notice with a <span class="ui">Disable client-only mods</span> button, and if the server crashes because of one, the reason shows up in the diagnostics. Once disabled on the server, they <strong>are still delivered to guests</strong> in <span class="ui">Prepare and play</span>. On a disabled mod you can choose whether guests receive it or not.</p>
+</article>
+
+<article class="tut-article" id="conteudo-convidado" data-title="Textures and shaders for guests" data-group="Hosting (Host)">
+  <span class="tut-tag is-basic">Basic</span>
+  <span class="tut-tag is-mid">Intermediate</span>
+  <h2>Textures and shaders for guests</h2>
+  <p class="tut-lead">Pick the server's look and guests get everything when they click <span class="ui">Prepare and play</span>.</p>
+
+  <h3>How to add</h3>
+  <ol class="tut-steps">
+    <li>Open the server's <span class="ui">Content</span> tab and choose <span class="ui">Textures</span> or <span class="ui">Shaders</span>.</li>
+    <li>Click <span class="ui">Add from Modrinth</span>: a window with search shows only what works for the server's Minecraft version. It stays open after adding, so you can grab several at once.</li>
+    <li>Or click <span class="ui">Upload file</span> to use a .zip of your own (up to 600 MB).</li>
+  </ol>
+  <p>Each item in the list shows where it came from (Modrinth or your file) and has <span class="ui">Remove</span> and the <span class="ui">Turn on at join</span> option. When on, the guest joins already using the item (they can untick it while preparing). When off, they get the file and choose whether to use it. A summary at the top shows how much extra the guest downloads, besides mods.</p>
+
+  <h3>What the server does with it</h3>
+  <p>Nothing: textures and shaders don't run on the server, only in the player's game. They are kept in the server folder and delivered by Cubicase.</p>
+
+  <h3>Shaders need a mod</h3>
+  <p>Shaders only work with a shaders mod in the game: <strong>Iris</strong> (Fabric) or <strong>Oculus</strong> (Forge and NeoForge). Include it in the server's mods (as a client-only mod) so guests receive it. When the item has <span class="ui">Turn on at join</span> on, Cubicase already leaves the shader selected; if it can't, it tells you to pick it inside the game, in <em>Options → Shaders</em>.</p>
+  <div class="tut-callout">
+    <strong>Guests on an older Cubicase</strong>
+    <p>Guests on versions before 0.8.12 don't see this list and join with just the mods, with no error.</p>
+  </div>
 </article>
 
 <article class="tut-article" id="mundo-backups" data-title="World and backups" data-group="Hosting (Host)">
@@ -528,12 +563,13 @@
   </ol>
 
   <h3>Automatic backups</h3>
-  <p>Configured in <span class="ui">Settings → Backups</span> (see <a href="#config-app">App settings</a>). When enabled, Cubicase creates a backup on its own:</p>
+  <p>Configured in <span class="ui">Settings → Servers</span> (see <a href="#config-app">App settings</a>). When enabled, Cubicase creates a backup on its own:</p>
   <ul>
     <li>when the server is <strong>stopped</strong>;</li>
     <li>when the server <strong>crashes</strong>;</li>
     <li>periodically in <strong>long sessions</strong> (interval in hours, configurable).</li>
   </ul>
+  <p>Before <strong>removing or disabling a mod</strong> the server is using, Cubicase also saves the world (at most one backup every 15 minutes), because that mod's blocks and items can disappear from the world for good once the server saves. It doesn't do this for client-only mods or already disabled ones. You can turn it off in <span class="ui">Settings → Servers → Backup before removing mods</span>.</p>
   <p>It skips itself if the world hasn't changed since the last one. You set how many backups to keep (<span class="ui">Keep the last N backups</span>): older ones, automatic or manual, are deleted.</p>
 
   <h3>Restoring a backup</h3>
@@ -760,6 +796,9 @@
   </ul>
   <p>Click <span class="ui">Prepare now</span> and follow each mod: <em>ok</em>, <em>Modrinth…</em>, <em>copying…</em>, <em>host…</em> or <em>failed</em>.</p>
 
+  <h3>The host's textures and shaders</h3>
+  <p>If the host offers textures or shaders, the window shows a <em>Host's textures and shaders</em> list. Whatever the host marked as <em>Turn on at join</em> comes ticked, and you can untick anything you don't want. Cubicase downloads the files, and what you accepted is already turned on in your game. For shaders it can't turn on by itself, a notice tells you to pick the shader inside the game, in <em>Options → Shaders</em>. If an item can't be downloaded, you join without it.</p>
+
   <h3>When it finishes</h3>
   <ul>
     <li><strong>All good:</strong> "Ready to play!". Click <span class="ui">Open Minecraft</span>.</li>
@@ -836,10 +875,14 @@
   <ul>
     <li><span class="ui">Automatic world backup</span>: turns automatic creation on/off (on stop, on crash and periodically).</li>
     <li><span class="ui">Keep the last N backups</span>: how many to keep. Older ones, automatic or manual, are deleted.</li>
+    <li><span class="ui">Backup before removing mods</span>: saves the world before taking out a mod the server uses. See <a href="#mundo-backups">World and backups</a>.</li>
     <li><span class="ui">Backups folder</span>: where the backups of every server are kept. See <a href="#mundo-backups">World and backups</a>.</li>
     <li><span class="ui">Safety backup interval (hours)</span>: in long sessions that are never stopped, creates an extra backup every so many hours.</li>
   </ul>
   <p>Details on restoring in <a href="#mundo-backups">World and backups</a>.</p>
+
+  <h3>Notifications</h3>
+  <p>In <span class="ui">Settings → Notifications</span> you choose which Windows notifications Cubicase shows. They only appear when the app window isn't in the foreground, for example: server online or stopped, server crash, backup finished or failed, connection dropped and <em>Prepare and play</em> ready. Essential notices come on and optional ones come off. (The web panel notifications, from Plus, are a different thing: see <a href="#painel-web">Web panel</a>.)</p>
 
   <h3>Theme and language</h3>
   <ul>
@@ -1301,7 +1344,13 @@
   <p>Yes. Cubicase is free and its source code is available on GitHub (FSL license). <a href="#plus">Cubicase Plus</a> is an optional subscription with extra features.</p>
 
   <h3>Do I need to open ports on my router?</h3>
-  <p>No. Cubicase connects directly, with no need to open ports and without exposing your router.</p>
+  <p>No. Cubicase connects directly, with no need to open ports and without exposing your router. The first time, Windows asks about the Firewall: click <span class="ui">Allow</span>. If your network blocks the direct connection, there is a plan B with Radmin VPN.</p>
+
+  <h3>Does voice chat (Simple Voice Chat) work?</h3>
+  <p>Voice mods use UDP, and Cubicase's direct connection doesn't carry UDP yet, only the game and the sync. On plan B (Radmin VPN) it works normally.</p>
+
+  <h3>Do guests get textures and shaders?</h3>
+  <p>Yes, if the host adds them in the <span class="ui">Content</span> tab. See <a href="#conteudo-convidado">Textures and shaders for guests</a>.</p>
 
   <h3>Do my friends need to install Cubicase?</h3>
   <p>To join with the code/link, yes: their Cubicase makes the connection (and installs the mods, if any). Only the host creates the server.</p>
