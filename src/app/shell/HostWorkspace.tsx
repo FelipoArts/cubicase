@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  AlertTriangle, BedDouble, Check, ChevronDown, Copy, FolderOpen, Gauge, Globe, LayoutDashboard, Link2, Loader2, Package, Play, Plus, RefreshCw, Settings, Users, X,
+  AlertTriangle, BedDouble, Check, ChevronDown, Copy, FolderOpen, Gauge, Globe, Info, LayoutDashboard, Link2, Loader2, Package, Play, Plus, RefreshCw, Settings, Users, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { inviteLinkUrl } from "@/lib/inviteLink";
 import { disableClientOnlyMods } from "@/lib/clientModsActions";
 import { reenableMissingDependencies } from "@/lib/modDeps";
+import { readModIdentities } from "@/lib/modIdentity";
+import { dismissVoiceNote, hasVoiceMod, isVoiceNoteDismissed } from "@/lib/voiceChat";
+import { useConnectionHelp } from "@/lib/connectionHelp";
 import { useAppStore } from "@/app/store";
 import { isPrimaryDisabled, isStopAction } from "@/lib/hosting";
 import { PlayersPanel } from "@/app/components/host/PlayersPanel";
@@ -58,6 +61,17 @@ export function HostWorkspace({ c }: { c: HostController }) {
   } = c;
   const [tab, setTab] = useState<Tab>("overview");
   const [disablingClientMods, setDisablingClientMods] = useState(false);
+  // Mod de chat de voz (UDP) no servidor: a conexão direta só leva TCP, então o host merece saber disso (ver voiceChat.ts).
+  const [voiceNote, setVoiceNote] = useState(false);
+  const serverPath = serverInfo?.path;
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedServer || !serverPath) { setVoiceNote(false); return; }
+    readModIdentities(serverPath, "mods")
+      .then((ids) => { if (!cancelled) setVoiceNote(hasVoiceMod(ids) && !isVoiceNoteDismissed(selectedServer)); })
+      .catch(() => { if (!cancelled) setVoiceNote(false); });
+    return () => { cancelled = true; };
+  }, [selectedServer, serverPath, serverStatus]);
   // Pedidos de outros lugares (engrenagem do menu, modal do Plus) para abrir uma aba.
   const tabRequest = useHostTabRequest();
   useEffect(() => {
@@ -233,6 +247,24 @@ export function HostWorkspace({ c }: { c: HostController }) {
             {showCrashDetail && <pre className="mt-2 p-3 bg-black/10 dark:bg-black/30 rounded-xl text-[10px] font-mono whitespace-pre-wrap break-words max-h-64 overflow-y-auto custom-scrollbar">{lastCrashInfo.detail}</pre>}
           </div>
         )}
+      </Banner>,
+    );
+  }
+
+  if (voiceNote && selectedServer) {
+    banners.push(
+      <Banner
+        key="voice"
+        kind="info"
+        icon={<Info className="w-4 h-4" />}
+        action={
+          <div className="flex items-center gap-2">
+            <MiniButton onClick={() => useConnectionHelp.getState().show("manual")}>{t("host.voice.help")}</MiniButton>
+            <MiniButton onClick={() => { dismissVoiceNote(selectedServer); setVoiceNote(false); }}>{t("host.voice.dismiss")}</MiniButton>
+          </div>
+        }
+      >
+        <span className="font-bold">{t("host.voice.title")}</span> {t("host.voice.body")}
       </Banner>,
     );
   }

@@ -1,10 +1,11 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Loader2, CheckCircle2, XCircle, AlertTriangle, Download, Server, Play } from "lucide-react";
+import { X, Loader2, CheckCircle2, XCircle, AlertTriangle, Download, Server, Play, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ModSyncEntry, PrepState } from "@/lib/modSync";
 import { formatBytes } from "@/lib/modSync";
+import { hasVoiceModFile } from "@/lib/voiceChat";
 import { contentDisplayName, type GuestContentKind } from "@/lib/guestContent";
 import { Checkbox } from "@/app/components/Checkbox";
 import { useT } from "@/i18n";
@@ -146,6 +147,12 @@ export function ModSyncModal({
           {/* ---------- Confirmação ---------- */}
           {phase === "confirm" && (
             <div className="space-y-4">
+              {hasVoiceModFile(state.remoteMods.map((m) => m.filename)) && (
+                <div className="flex items-start gap-2.5 p-3 bg-theme-accent border border-theme-accent rounded-2xl text-xs text-indigo-700 dark:text-indigo-300">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{t("modsync.voice")}</span>
+                </div>
+              )}
               <div className="space-y-2 text-sm text-theme-secondary">
                 <p className="font-semibold text-theme-primary">{t("modsync.willDo")}</p>
                 <ul className="space-y-1.5 pl-1">
