@@ -6,7 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { getServersRoot } from "@/lib/serversRoot";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { remove } from "@tauri-apps/plugin-fs";
+import { remove, exists } from "@tauri-apps/plugin-fs";
 import { useAppStore, type ServerStatus } from "@/app/store";
 
 import { pushDiagnostic } from "@/app/diagnostics";
@@ -583,8 +583,13 @@ export function useHostController({
     onSetDeleteConfirmServer(serverName);
   };
 
+  // Trava síncrona: o estado `isDeletingServer` só muda no próximo render, e um segundo clique no mesmo instante
+  // tentaria apagar uma pasta que o primeiro já está apagando ("o caminho não existe").
+  const deletingRef = useRef(false);
+
   const handleConfirmDelete = async () => {
-    if (!deleteConfirmServer) return;
+    if (!deleteConfirmServer || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       onSetIsDeletingServer(deleteConfirmServer);
       const serverInfo = localServers.find(s => s.name === deleteConfirmServer);
@@ -600,7 +605,8 @@ export function useHostController({
         removeImportedServerPath(serverInfo.path);
       } else {
         // Servidor padrão: deletar a pasta permanentemente
-        await remove(serverInfo.path, { recursive: true });
+        // Se a pasta já não existe (apagada por fora), não é erro: o objetivo da exclusão já foi atingido.
+        if (await exists(serverInfo.path).catch(() => true)) await remove(serverInfo.path, { recursive: true });
         onSetLogs(prev => [...prev, tn("host.log.deleted", { name: deleteConfirmServer })]);
       }
 
@@ -623,6 +629,7 @@ export function useHostController({
       console.error(err);
       pushDiagnostic({ level: "error", source: tn("diag.source.server"), title: tn("host.err.deleteServer"), message: String(err) });
     } finally {
+      deletingRef.current = false;
       onSetIsDeletingServer(null);
       onSetDeleteConfirmServer(null);
     }

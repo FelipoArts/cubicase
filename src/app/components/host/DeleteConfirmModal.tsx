@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
 import { useT } from "@/i18n";
 
@@ -28,15 +28,24 @@ export function DeleteConfirmModal({
 }: DeleteConfirmModalProps) {
   const { t, rich } = useT();
   const [confirmInput, setConfirmInput] = useState("");
+  // Apagar a pasta demora: enquanto isso o botão fica travado, senão um segundo clique tenta apagar o que já sumiu.
+  const [deleting, setDeleting] = useState(false);
 
   useLockBodyScroll(!!serverName);
 
   const handleConfirm = async () => {
-    await onConfirm();
-    setConfirmInput("");
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await onConfirm();
+    } finally {
+      setDeleting(false);
+      setConfirmInput("");
+    }
   };
 
   const handleClose = () => {
+    if (deleting) return;
     setConfirmInput("");
     onClose();
   };
@@ -82,6 +91,7 @@ export function DeleteConfirmModal({
                   type="text"
                   value={confirmInput}
                   onChange={(e) => setConfirmInput(e.target.value)}
+                  disabled={deleting}
                   placeholder={serverName || ""}
                   className="w-full h-12 px-4 border border-theme-card rounded-2xl focus:border-rose-500 focus:outline-none transition-all text-sm font-semibold text-theme-primary bg-transparent"
                   autoFocus
@@ -92,15 +102,17 @@ export function DeleteConfirmModal({
             <div className="flex justify-end gap-3 pt-4 border-t border-theme-card">
               <button
                 onClick={handleClose}
-                className="px-5 h-12 rounded-2xl text-theme-secondary hover:text-theme-primary hover:bg-theme-muted transition-colors text-sm font-semibold"
+                disabled={deleting}
+                className="px-5 h-12 rounded-2xl text-theme-secondary hover:text-theme-primary hover:bg-theme-muted transition-colors text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {t("common.cancel")}
               </button>
               <button
                 onClick={handleConfirm}
-                disabled={confirmInput !== serverName}
-                className="px-6 h-12 bg-rose-500 text-white rounded-2xl hover:bg-rose-600 transition-colors text-sm font-semibold shadow-md shadow-theme-shadow disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={confirmInput !== serverName || deleting}
+                className="px-6 h-12 bg-rose-500 text-white rounded-2xl hover:bg-rose-600 transition-colors text-sm font-semibold shadow-md shadow-theme-shadow disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
               >
+                {deleting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t("host.delete.confirm")}
               </button>
             </div>
