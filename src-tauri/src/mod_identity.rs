@@ -33,6 +33,9 @@ pub struct JarIdentity {
     pub loader: Option<String>,
     /// O próprio mod declara que só funciona no cliente (num servidor ele é inútil e costuma derrubá-lo).
     pub client_only: bool,
+    /// Ids dos mods que este mod EXIGE (dependência obrigatória, fora o próprio jogo e o loader). Serve para o app não
+    /// desativar um mod de que outro mod ativo precisa (ver `src/lib/modDeps.ts`).
+    pub requires: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -43,6 +46,7 @@ pub struct ModIdentityEntry {
     pub version: Option<String>,
     pub loader: Option<String>,
     pub client_only: bool,
+    pub requires: Vec<String>,
 }
 
 // ------------------------------------------------------------
@@ -122,6 +126,90 @@ pub(crate) fn mods_toml_client_only(text: &str) -> bool {
     flush(in_dep, &mut mod_id, &mut side, &mut blocks);
     let game: Vec<_> = blocks.iter().filter(|(id, _)| id == "minecraft").collect();
     !game.is_empty() && game.iter().all(|(_, side)| side.eq_ignore_ascii_case("client"))
+}
+
+/// Ids que não são mods de uma pasta `mods/` (o jogo, o Java e os loaders): exigi-los não diz nada sobre outros jars.
+const BUILTIN_IDS: &[&str] = &[
+    "minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader", "quilt_base", "forge", "neoforge", "fml",
+    "javafml", "lowcodefml", "mixin",
+];
+
+fn is_builtin_id(id: &str) -> bool {
+    BUILTIN_IDS.iter().any(|b| b.eq_ignore_ascii_case(id))
+}
+
+fn push_requirement(out: &mut Vec<String>, id: &str) {
+    let id = id.trim();
+    if !id.is_empty() && !is_builtin_id(id) && !out.iter().any(|o| o.eq_ignore_ascii_case(id)) {
+        out.push(id.to_string());
+    }
+}
+
+/// Fabric: chaves de `depends` (obrigatórias). `recommends`, `suggests`, `breaks` e `conflicts` não contam.
+pub(crate) fn fabric_requires(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(deps) = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("depends").cloned()) {
+        if let Some(map) = deps.as_object() {
+            for id in map.keys() {
+                push_requirement(&mut out, id);
+            }
+        }
+    }
+    out
+}
+
+/// Quilt: `quilt_loader.depends`, lista de ids ou de objetos `{ "id": ..., "optional": true }` (opcionais não contam).
+pub(crate) fn quilt_requires(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let deps = serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v.get("quilt_loader").and_then(|l| l.get("depends")).cloned());
+    for dep in deps.as_ref().and_then(|d| d.as_array()).into_iter().flatten() {
+        if let Some(id) = dep.as_str() {
+            push_requirement(&mut out, id);
+        } else if dep.get("optional").and_then(|o| o.as_bool()) != Some(true) {
+            if let Some(id) = dep.get("id").and_then(|i| i.as_str()) {
+                push_requirement(&mut out, id);
+            }
+        }
+    }
+    out
+}
+
+/// Forge/NeoForge: blocos `[[dependencies.<id>]]` obrigatórios (`mandatory = true` no Forge, `type = "required"` no
+/// NeoForge). Dependência de lado `CLIENT` ou `SERVER` não é tratada à parte: o app só usa isto para NÃO desativar.
+pub(crate) fn mods_toml_requires(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_dep = false;
+    let (mut mod_id, mut required) = (String::new(), false);
+    let mut flush = |in_dep: bool, mod_id: &mut String, required: &mut bool, out: &mut Vec<String>| {
+        if in_dep && *required {
+            push_requirement(out, mod_id);
+        }
+        mod_id.clear();
+        *required = false;
+    };
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            flush(in_dep, &mut mod_id, &mut required, &mut out);
+            in_dep = line.starts_with("[[dependencies");
+            continue;
+        }
+        if !in_dep {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            match key.trim() {
+                "modId" => mod_id = unquote(value),
+                "mandatory" => required = unquote(value).eq_ignore_ascii_case("true"),
+                "type" => required = unquote(value).eq_ignore_ascii_case("required"),
+                _ => {}
+            }
+        }
+    }
+    flush(in_dep, &mut mod_id, &mut required, &mut out);
+    out
 }
 
 /// Valor de uma linha `chave = "valor"` (TOML) ou `chave: valor` (YAML), sem aspas nem comentário.
@@ -252,7 +340,13 @@ pub(crate) fn identify_jar(path: &Path) -> JarIdentity {
             _ => false,
         };
         let client_only = client_only || is_known_client_only(&id);
-        return JarIdentity { mod_id: Some(id), version, loader: Some(loader.to_string()), client_only };
+        let requires = match loader {
+            "fabric" => fabric_requires(&text),
+            "quilt" => quilt_requires(&text),
+            "forge" | "neoforge" => mods_toml_requires(&text),
+            _ => Vec::new(),
+        };
+        return JarIdentity { mod_id: Some(id), version, loader: Some(loader.to_string()), client_only, requires };
     }
     JarIdentity::default()
 }
@@ -317,6 +411,7 @@ pub async fn read_mod_identities(server_dir: String, folder_name: Option<String>
             version: id.version,
             loader: id.loader,
             client_only: id.client_only,
+            requires: id.requires,
         });
     }
     Ok(out)
@@ -643,5 +738,29 @@ side=\"CLIENT\"
         assert!(!mods_toml_client_only("[[mods]]
 modId=\"x\"
 "));
+    }
+
+    #[test]
+    fn le_dependencias_obrigatorias_do_fabric() {
+        let json = r#"{"id":"controlify","depends":{"fabricloader":">=0.16","minecraft":"~26.2","yet_another_config_lib_v3":"*","fabric-api":"*"},"recommends":{"modmenu":"*"},"suggests":{"x":"*"}}"#;
+        let mut got = fabric_requires(json);
+        got.sort();
+        assert_eq!(got, vec!["fabric-api".to_string(), "yet_another_config_lib_v3".to_string()]);
+        assert!(fabric_requires("não é json").is_empty());
+        assert!(fabric_requires(r#"{"id":"a"}"#).is_empty());
+    }
+
+    #[test]
+    fn le_dependencias_obrigatorias_do_quilt() {
+        let json = r#"{"quilt_loader":{"id":"a","depends":["qsl",{"id":"yacl"},{"id":"talvez","optional":true},{"id":"minecraft"}]}}"#;
+        assert_eq!(quilt_requires(json), vec!["qsl".to_string(), "yacl".to_string()]);
+    }
+
+    #[test]
+    fn le_dependencias_obrigatorias_do_forge_e_neoforge() {
+        let toml = "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"forge\"\nmandatory=true\n[[dependencies.a]]\nmodId=\"geckolib\"\nmandatory=true\n[[dependencies.a]]\nmodId=\"jei\"\nmandatory=false\n";
+        assert_eq!(mods_toml_requires(toml), vec!["geckolib".to_string()]);
+        let neo = "[[dependencies.a]]\nmodId=\"minecraft\"\ntype=\"required\"\n[[dependencies.a]]\nmodId=\"cloth_config\"\ntype=\"required\"\n[[dependencies.a]]\nmodId=\"jade\"\ntype=\"optional\"\n";
+        assert_eq!(mods_toml_requires(neo), vec!["cloth_config".to_string()]);
     }
 }

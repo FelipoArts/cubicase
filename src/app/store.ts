@@ -20,6 +20,8 @@ export interface CrashInfo {
   detail?: string;
   /** O log apontou mods só de cliente: o banner de crash oferece desativá-los (ids e/ou arquivos citados no log). */
   clientOnlyHints?: { modIds: string[]; files: string[] };
+  /** O log disse que faltam mods exigidos por outros: o banner de crash oferece reativar os que estão desativados. */
+  missingDeps?: { dep: string; requiredBy: string[] }[];
 }
 
 // Usuário autenticado via Supabase (ver src/lib/auth.ts) — só um espelho

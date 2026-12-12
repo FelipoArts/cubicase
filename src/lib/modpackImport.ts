@@ -8,6 +8,7 @@ import { installForgeServer, installFabricServer, type ServerInstallProgress } f
 import { addClientMods } from "@/lib/clientMods";
 import { readModInstallRegistry, writeModInstallRegistry, lookupModrinthByHashes } from "@/lib/modrinth";
 import { addPendingMods } from "@/lib/pendingMods";
+import { restoreRequiredClientMods } from "@/lib/modDeps";
 import { t } from "@/i18n";
 
 // ============================================================
@@ -360,6 +361,9 @@ export async function installModpack(
     }
     await writeModInstallRegistry(serverPath, registry);
     await addClientMods(serverPath, clientOnlyMods).catch(() => {});
+    // Um mod que o pacote marcou "só de cliente" mas que outro mod ativo exige (ex.: uma biblioteca de configuração) volta
+    // a ficar ativo: desativado, o servidor nem liga ("requires ..., which is missing"). Ver modDeps.ts.
+    await restoreRequiredClientMods(serverPath, clientOnlyMods).catch(() => {});
     // O que ficou bloqueado em todas as fontes vira pendência persistente do servidor.
     await addPendingMods(serverPath, parsed.packName, parsed.unresolvedMods).catch(() => {});
 

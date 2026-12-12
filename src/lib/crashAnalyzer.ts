@@ -28,10 +28,19 @@ export interface ClientOnlyHints {
   files: string[];
 }
 
+/** Um mod que falta e quem o exige (lido da mensagem do Fabric: "Mod 'X' (x) 1.0 requires any version of Y, which is missing!"). */
+export interface MissingDependency {
+  /** Id pedido (ou "[a, b]" quando serve qualquer um dos dois). */
+  dep: string;
+  requiredBy: string[];
+}
+
 export interface CrashAnalysis {
   code: string;
   title: string;
   message: string;
+  /** Só na regra de "falta um mod que outro mod exige" (Fabric/Quilt). */
+  missingDeps?: MissingDependency[];
   /** Só na regra de "mod só de cliente no servidor". */
   clientOnlyHints?: ClientOnlyHints;
 }
@@ -67,6 +76,29 @@ export function extractClientOnlyHints(text: string): ClientOnlyHints {
   return { modIds: [...modIds], files: [...files] };
 }
 
+/**
+ * Dependências que faltam, como o Fabric as descreve ("Mod 'Controlify' (controlify) 3.5.3 requires any version of
+ * yet_another_config_lib_v3, which is missing!"), com a linha "HARD_DEP_NO_CANDIDATE" do resolvedor como segunda fonte.
+ * Sem repetir e sem inventar: se o texto não tem nenhuma dessas linhas, devolve lista vazia.
+ */
+export function extractMissingDependencies(text: string): MissingDependency[] {
+  const byDep = new Map<string, Map<string, string>>();
+  const add = (dep: string, by: string) => {
+    const d = dep.trim();
+    const name = by.trim();
+    if (!d || !name) return;
+    const names = byDep.get(d) ?? new Map<string, string>();
+    if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name); // "Controlify" e "controlify" são o mesmo mod
+    byDep.set(d, names);
+  };
+  for (const m of text.matchAll(/Mod '([^'\r\n]+)' \(([\w.\-]+)\)[^\r\n]*? requires [^\r\n]*? of (\[[^\]\r\n]+\]|[\w.\-]+), which is missing/gi)) {
+    add(m[3], m[1] || m[2]);
+  }
+  // O relatório pode vir cortado antes das linhas "Mod '...' requires": o resolvedor repete a causa em "HARD_DEP ... {depends X @ ...}".
+  for (const m of text.matchAll(/HARD_DEP(?:_NO_CANDIDATE)?\s+([\w.\-]+)\s+\S+\s+\{depends\s+([\w.\-]+)\s+@/g)) add(m[2], m[1]);
+  return [...byDep.entries()].map(([dep, by]) => ({ dep, requiredBy: [...by.values()] }));
+}
+
 const RULES: CrashRule[] = [
   {
     code: "client_only_mod",
@@ -96,8 +128,16 @@ const RULES: CrashRule[] = [
   {
     code: "missing_mod_dependency",
     title: "crash.missingDep.title",
-    test: (t) => /Missing or unsupported mandatory dependencies|requires \[?[\w.\- ]+\]? .*but (it|that) (was not found|is missing)/i.test(t),
+    test: (t) => /Missing or unsupported mandatory dependencies|requires \[?[\w.\- ]+\]? .*but (it|that) (was not found|is missing)|requires [^\r\n]*? of [^\r\n]*?, which is missing|HARD_DEP_NO_CANDIDATE/i.test(t),
     build: (text) => {
+      const missing = extractMissingDependencies(text);
+      if (missing.length > 0) {
+        const list = missing
+          .slice(0, 6)
+          .map((m) => t("crash.missingDep.item", { dep: m.dep, by: m.requiredBy.slice(0, 4).join(", ") }))
+          .join("; ");
+        return t("crash.missingDep.fabric", { list });
+      }
       const dep = firstMatch(text, /mod ["'“]?([\w.\- ]+)["'”]? requires/i) ?? firstMatch(text, /requires \[?([\w.\- ]+)\]?/i);
       return dep ? t("crash.missingDep.withName", { dep }) : t("crash.missingDep.noName");
     },
@@ -140,6 +180,10 @@ export function analyzeCrashText(text: string | null | undefined, resources: Res
     if (rule.test(text)) {
       const analysis: CrashAnalysis = { code: rule.code, title: t(rule.title), message: rule.build(text, resources) };
       if (rule.code === "client_only_mod") analysis.clientOnlyHints = extractClientOnlyHints(text);
+      if (rule.code === "missing_mod_dependency") {
+        const missing = extractMissingDependencies(text);
+        if (missing.length > 0) analysis.missingDeps = missing;
+      }
       return analysis;
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeCrashText, extractClientOnlyHints } from "@/lib/crashAnalyzer";
+import { analyzeCrashText, extractClientOnlyHints, extractMissingDependencies } from "@/lib/crashAnalyzer";
 
 describe("analyzeCrashText", () => {
   it("retorna null quando não há texto", () => {
@@ -105,5 +105,47 @@ describe("analyzeCrashText: mod só de cliente carregado no servidor", () => {
 
   it("não confunde com um NoClassDefFoundError comum do servidor", () => {
     expect(analyzeCrashText("java.lang.NoClassDefFoundError: com/exemplo/Biblioteca\n\tat net.minecraft.server.MinecraftServer.run")?.code).toBe("version_mismatch");
+  });
+});
+
+// Relatório real do Fabric (Controlify e Zoomify exigem a Yet Another Config Lib, que estava desativada).
+const FABRIC_MISSING_DEP = `[15:13:54] [main/WARN]: Mod resolution failed
+[15:13:54] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE controlify 3.5.3+mc26.2 {depends yet_another_config_lib_v3 @ [*]}, ROOT_FORCELOAD_SINGLE controlify 3.5.3+mc26.2]
+[15:13:54] [main/INFO]: Reason: [HARD_DEP controlify 3.5.3+mc26.2 {depends yet_another_config_lib_v3 @ [*]}, HARD_DEP zoomify 2.17.0+mc26.2 {depends yet_another_config_lib_v3 @ [*]}]
+[15:13:54] [main/INFO]: Fix: add [add:yet_another_config_lib_v3 1 ([(-∞,∞)])], remove [], replace []
+[15:13:54] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Install yet_another_config_lib_v3, any version.
+More details:
+	 - Mod 'Controlify' (controlify) 3.5.3+mc26.2 requires any version of yet_another_config_lib_v3, which is missing!
+	 - Mod 'Zoomify' (zoomify) 2.17.0+mc26.2 requires any version of yet_another_config_lib_v3, which is missing!`;
+
+describe("dependência que falta (Fabric)", () => {
+  it("explica quais mods faltam e quem os exige, em vez de cair no texto genérico", () => {
+    const result = analyzeCrashText(FABRIC_MISSING_DEP);
+    expect(result?.code).toBe("missing_mod_dependency");
+    expect(result?.missingDeps).toEqual([{ dep: "yet_another_config_lib_v3", requiredBy: ["Controlify", "Zoomify"] }]);
+    expect(result?.message).toContain("yet_another_config_lib_v3");
+    expect(result?.message).toContain("Controlify");
+    expect(result?.message).toContain("Zoomify");
+  });
+
+  it("ainda acha os dois mods quando o relatório vem cortado antes das linhas \"Mod ... requires\"", () => {
+    const cut = FABRIC_MISSING_DEP.slice(0, FABRIC_MISSING_DEP.indexOf("net.fabricmc"));
+    expect(extractMissingDependencies(cut)).toEqual([{ dep: "yet_another_config_lib_v3", requiredBy: ["controlify", "zoomify"] }]);
+  });
+
+  it("aceita versão pedida e vários candidatos, e não inventa nada num texto sem o padrão", () => {
+    const text = "- Mod 'Alfa' (alfa) 1.0 requires version 2.0 or later of geckolib, which is missing!\n- Mod 'Beta' (beta) 1 requires any version of [a, b], which is missing!";
+    expect(extractMissingDependencies(text)).toEqual([
+      { dep: "geckolib", requiredBy: ["Alfa"] },
+      { dep: "[a, b]", requiredBy: ["Beta"] },
+    ]);
+    expect(extractMissingDependencies("[Server thread/INFO]: Done (3s)!")).toEqual([]);
+  });
+
+  it("não confunde com mod só de cliente nem com outras regras", () => {
+    expect(analyzeCrashText(FABRIC_MISSING_DEP)?.clientOnlyHints).toBeUndefined();
   });
 });

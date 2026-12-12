@@ -16,6 +16,8 @@ export interface ModIdentity {
   loader: string | null;
   /** O mod declara que só funciona no cliente — num servidor é inútil e costuma derrubá-lo. */
   client_only?: boolean;
+  /** Ids dos mods que este exige (dependência obrigatória, fora o jogo e o loader). Ver modDeps.ts. */
+  requires?: string[];
 }
 
 export interface JarIdentity {
@@ -23,6 +25,7 @@ export interface JarIdentity {
   version: string | null;
   loader: string | null;
   client_only?: boolean;
+  requires?: string[];
 }
 
 export function readModIdentities(serverDir: string, folderName: string): Promise<ModIdentity[]> {

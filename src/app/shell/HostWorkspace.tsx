@@ -8,6 +8,7 @@ import {
 import { cn } from "@/lib/utils";
 import { inviteLinkUrl } from "@/lib/inviteLink";
 import { disableClientOnlyMods } from "@/lib/clientModsActions";
+import { reenableMissingDependencies } from "@/lib/modDeps";
 import { useAppStore } from "@/app/store";
 import { isPrimaryDisabled, isStopAction } from "@/lib/hosting";
 import { PlayersPanel } from "@/app/components/host/PlayersPanel";
@@ -153,6 +154,25 @@ export function HostWorkspace({ c }: { c: HostController }) {
     }
   };
 
+  // Crash por dependência faltando: reativa os mods desativados que outros mods exigem (ex.: uma biblioteca de configuração).
+  const handleReenableMissingDeps = async () => {
+    const missing = lastCrashInfo?.missingDeps;
+    if (!serverInfo?.path || !missing || disablingClientMods) return;
+    setDisablingClientMods(true);
+    try {
+      const names = await reenableMissingDependencies(serverInfo.path, missing.map((m) => m.dep));
+      useAppStore.getState().setLastCrashInfo(
+        names.length > 0
+          ? { title: t("crash.missingDep.doneTitle"), message: t("crash.missingDep.done", { count: names.length }) }
+          : { title: t("crash.missingDep.title"), message: t("crash.missingDep.none", { list: missing.map((m) => m.dep).join(", ") }), missingDeps: missing },
+      );
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDisablingClientMods(false);
+    }
+  };
+
   const code = displayShortCode ? `CF-${displayShortCode}` : null;
   // O link de convite existe desde que o servidor tem código (não depende de estar ligado): quem abre vê o servidor e entra quando ele ligar.
   const inviteLink = inviteSlug ? inviteLinkUrl(inviteSlug) : null;
@@ -193,7 +213,11 @@ export function HostWorkspace({ c }: { c: HostController }) {
         key="crash"
         kind="bad"
         icon={<AlertTriangle className="w-4 h-4" />}
-        action={lastCrashInfo?.clientOnlyHints ? (
+        action={lastCrashInfo?.missingDeps?.length ? (
+          <MiniButton tone="primary" onClick={handleReenableMissingDeps} disabled={disablingClientMods}>
+            {disablingClientMods ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}{t("crash.missingDep.button")}
+          </MiniButton>
+        ) : lastCrashInfo?.clientOnlyHints ? (
           <MiniButton tone="primary" onClick={handleDisableClientModsFromCrash} disabled={disablingClientMods}>
             {disablingClientMods ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}{t("crash.clientMod.button")}
           </MiniButton>
