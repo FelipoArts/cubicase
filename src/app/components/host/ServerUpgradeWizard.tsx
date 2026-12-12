@@ -206,7 +206,7 @@ function WizardBody({ onClose, serverInfo, isServerStopped, onUpgraded }: Wizard
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
         transition={{ type: "spring", duration: 0.4 }}
-        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5"
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -547,7 +547,7 @@ function ModGroup({ tone, title, files, hint, defaultOpen }: { tone: "ok" | "upd
       {open && (
         <div className="px-3.5 pb-3 space-y-1.5">
           <p className="text-[11px] text-theme-secondary leading-relaxed">{hint}</p>
-          <ul className="text-xs text-theme-primary space-y-0.5 max-h-40 overflow-y-auto">
+          <ul className="text-xs text-theme-primary space-y-0.5 max-h-40 overflow-y-auto custom-scrollbar">
             {files.map((f) => <li key={f} className="truncate">• {f}</li>)}
           </ul>
         </div>

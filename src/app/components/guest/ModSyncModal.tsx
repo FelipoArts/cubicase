@@ -97,7 +97,7 @@ export function ModSyncModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: "spring", duration: 0.4 }}
-          className="relative w-full max-w-md bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5 max-h-[85vh] overflow-y-auto"
+          className="relative w-full max-w-md bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5 max-h-[85vh] overflow-y-auto custom-scrollbar"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -231,7 +231,7 @@ export function ModSyncModal({
                 </div>
               </div>
               {chosenContent.some((e) => !e.installed || e.status !== "pending") && (
-                <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                <div className="space-y-1 max-h-32 overflow-y-auto custom-scrollbar pr-1">
                   {chosenContent.map((entry) => (
                     <div key={`${entry.kind}/${entry.filename}`} className="flex items-center gap-2 text-xs py-0.5">
                       {statusIcon(entry.status === "pending" && entry.installed ? "ok" : entry.status)}
@@ -243,7 +243,7 @@ export function ModSyncModal({
                 </div>
               )}
               {modEntries.length > 0 && (
-                <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-1 max-h-56 overflow-y-auto custom-scrollbar pr-1">
                   {modEntries.map((entry) => (
                     <div key={entry.filename} className="flex items-center gap-2 text-xs py-0.5">
                       {statusIcon(entry.status)}
@@ -280,7 +280,7 @@ export function ModSyncModal({
                       {t(state.acceptedPartial ? "modsync.done.partialAccepted" : "modsync.done.partial", { ok: okCount, total: modEntries.length, failed: failedEntries.length })}
                     </span>
                   </div>
-                  <div className="space-y-1 max-h-40 overflow-y-auto pl-1">
+                  <div className="space-y-1 max-h-40 overflow-y-auto custom-scrollbar pl-1">
                     {failedEntries.map((entry) => (
                       <div key={entry.filename} className="flex items-start gap-2 text-xs">
                         <Server className="w-3 h-3 text-rose-500 shrink-0 mt-0.5" />

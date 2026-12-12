@@ -296,7 +296,7 @@ export function PerformancePanel({ serverDir, serverStatus, onOpenConfig }: Prop
               {t("perf.table.show")}
             </button>
             {showTable && (
-              <div className="max-h-48 overflow-auto border border-theme-card rounded-xl">
+              <div className="max-h-48 overflow-auto custom-scrollbar border border-theme-card rounded-xl">
                 <table className="w-full text-xs text-theme-primary tabular-nums">
                   <thead className="bg-theme-muted text-theme-secondary sticky top-0">
                     <tr>

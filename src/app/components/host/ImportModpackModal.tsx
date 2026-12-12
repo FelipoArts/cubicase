@@ -197,7 +197,7 @@ export function ImportModpackModal({ isOpen, onClose, onImport, installProgress,
                         {t("modpack.unresolved", { count: parsed.unresolvedMods.length })}
                       </span>
                     </div>
-                    <div className="max-h-24 overflow-y-auto space-y-1 pl-6">
+                    <div className="max-h-24 overflow-y-auto custom-scrollbar space-y-1 pl-6">
                       {parsed.unresolvedMods.map((m) => (
                         <button
                           key={`${m.projectId}-${m.fileId}`}

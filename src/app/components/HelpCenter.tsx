@@ -177,7 +177,7 @@ export function HelpCenter({ isOpen, onClose }: HelpCenterProps) {
             role="dialog"
             aria-modal="true"
             aria-label={t("help.title")}
-            className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-theme-card rounded-[2rem] border-theme-card shadow-2xl z-10"
+            className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto custom-scrollbar bg-theme-card rounded-[2rem] border-theme-card shadow-2xl z-10"
           >
             <div className="flex items-start justify-between gap-4 p-8 pb-4">
               <div className="flex items-start gap-3">

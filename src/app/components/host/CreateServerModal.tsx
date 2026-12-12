@@ -273,7 +273,7 @@ export function CreateServerModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
             transition={{ type: "spring", duration: 0.4 }}
-            className="relative w-full max-w-md lg:max-w-4xl max-h-[92vh] overflow-y-auto lg:max-h-none lg:overflow-visible bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-6"
+            className="relative w-full max-w-md lg:max-w-4xl max-h-[92vh] overflow-y-auto custom-scrollbar lg:max-h-none lg:overflow-visible bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-6"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -428,7 +428,7 @@ export function CreateServerModal({
                       </div>
 
                       {/* Lista de versões */}
-                      <div className="max-h-64 lg:max-h-48 overflow-y-auto">
+                      <div className="max-h-64 lg:max-h-48 overflow-y-auto custom-scrollbar">
                         {(() => {
                           if (!versionManifest) {
                             return (

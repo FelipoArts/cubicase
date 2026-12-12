@@ -141,15 +141,15 @@ export function GuestWorkspace(props: GuestViewProps) {
       {/* ---------- Lista ---------- */}
       <section
         style={{ ["--list-w" as string]: `${panel.width}px` }}
-        className={cn("relative w-full md:w-[var(--list-w)] shrink-0 bg-theme-card/50 flex-col min-h-0", panel.collapsed ? "md:overflow-hidden md:border-r-0" : "border-r border-theme-card", !panel.dragging && "md:transition-[width] md:duration-200", showDetail ? "hidden md:flex" : "flex")}
+        className={cn("relative w-full lg:w-[var(--list-w)] shrink-0 bg-theme-card/50 flex-col min-h-0", panel.collapsed ? "lg:overflow-hidden lg:border-r-0" : "border-r border-theme-card", !panel.dragging && "lg:transition-[width] lg:duration-200", showDetail ? "hidden lg:flex" : "flex")}
       >
-        <div className="hidden md:block"><ResizeHandle panel={panel} label={t("nui.guest.resize")} /></div>
+        <div className="hidden lg:block"><ResizeHandle panel={panel} label={t("nui.guest.resize")} /></div>
         <div className="p-4 space-y-3 border-b border-theme-card">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-base font-bold truncate">{t("nui.guest.title")}</h1>
             <div className="flex gap-1.5 shrink-0">
               <MiniButton title={t("guest.refresh")} aria-label={t("guest.refresh")} onClick={() => g.refreshAllServers()} disabled={g.isRefreshing}><RefreshCw className={cn("w-3.5 h-3.5", g.isRefreshing && "animate-spin")} /></MiniButton>
-              <MiniButton className="hidden md:inline-flex" onClick={panel.toggle} title={t("nui.guest.collapse")} aria-label={t("nui.guest.collapse")}><PanelLeftClose className="w-3.5 h-3.5" /></MiniButton>
+              <MiniButton className="hidden lg:inline-flex" onClick={panel.toggle} title={t("nui.guest.collapse")} aria-label={t("nui.guest.collapse")}><PanelLeftClose className="w-3.5 h-3.5" /></MiniButton>
             </div>
           </div>
           <MiniButton tone="primary" onClick={() => g.setShowAddModal(true)} className="w-full justify-center py-2"><Plus className="w-3.5 h-3.5" />{t("guest.addServer")}</MiniButton>
@@ -243,9 +243,9 @@ export function GuestWorkspace(props: GuestViewProps) {
       </section>
 
       {/* ---------- Detalhes ---------- */}
-      <section className={cn("relative flex-1 min-w-0 min-h-0 overflow-y-auto custom-scrollbar", showDetail ? "block" : "hidden md:block")}>
+      <section className={cn("@container relative flex-1 min-w-0 min-h-0 overflow-y-auto custom-scrollbar", showDetail ? "block" : "hidden lg:block")}>
         {panel.collapsed && (
-          <button type="button" onClick={panel.toggle} title={t("nui.guest.expand")} aria-label={t("nui.guest.expand")} className="hidden md:inline-flex absolute left-3 top-3 z-10 p-2 rounded-xl bg-theme-card border border-theme-card shadow-theme-card text-theme-secondary hover:text-indigo-600 cursor-pointer"><PanelLeftOpen className="w-4 h-4" /></button>
+          <button type="button" onClick={panel.toggle} title={t("nui.guest.expand")} aria-label={t("nui.guest.expand")} className="hidden lg:inline-flex absolute left-3 top-3 z-10 p-2 rounded-xl bg-theme-card border border-theme-card shadow-theme-card text-theme-secondary hover:text-indigo-600 cursor-pointer"><PanelLeftOpen className="w-4 h-4" /></button>
         )}
         <div className="absolute right-4 top-3 z-10"><GlobalActions /></div>
 
@@ -293,7 +293,7 @@ export function GuestWorkspace(props: GuestViewProps) {
               ><Flag className="w-3 h-3" />{t("report.open")}</button>
             )}
             <div className="relative max-w-3xl mx-auto px-6 pt-14 pb-6 space-y-5">
-              <button type="button" onClick={() => setShowDetail(false)} className="md:hidden inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 cursor-pointer"><ArrowLeft className="w-3.5 h-3.5" />{t("nui.guest.back")}</button>
+              <button type="button" onClick={() => setShowDetail(false)} className="lg:hidden inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 cursor-pointer"><ArrowLeft className="w-3.5 h-3.5" />{t("nui.guest.back")}</button>
 
               {!look?.bannerHash && accent ? (
                 <div aria-hidden className="h-1.5 rounded-full" style={{ background: `linear-gradient(90deg, ${accent}, ${accent}00)` }} />
@@ -352,7 +352,7 @@ export function GuestWorkspace(props: GuestViewProps) {
                 {g.wakeError?.shortCode === s.shortCode && <p className="text-xs text-rose-500">{g.wakeError.message}</p>}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 @2xl:grid-cols-4 gap-3">
                 <Fact label={t("nui.guest.fact.players")} value={mcOnline && !stale ? `${s.currentPlayers}/${s.maxPlayers}` : "—"} />
                 <Fact label={t("nui.guest.fact.version")} value={s.version || "—"} />
                 <Fact label={t("nui.guest.fact.type")} value={g.serverKindLabel(s.serverType)} />

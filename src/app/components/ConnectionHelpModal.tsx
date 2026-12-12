@@ -117,7 +117,7 @@ export function ConnectionHelpModal({ onUseRadmin }: { onUseRadmin: (shortCode: 
             role="dialog"
             aria-modal="true"
             aria-label={t("connhelp.title")}
-            className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5"
+            className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar bg-theme-card rounded-[2rem] border-theme-card shadow-2xl p-8 z-10 space-y-5"
           >
             <button
               type="button"
