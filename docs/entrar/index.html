@@ -136,6 +136,26 @@
       statusEl.classList.toggle("is-error", isError);
     }
 
+    // Quando o app pede para VINCULAR um login à conta e o provedor já pertence a outra conta, o Supabase volta para
+    // cá com o motivo no endereço: mostra em vez de deixar a pessoa sem saber o que aconteceu.
+    (function showCallbackError() {
+      const raw = location.hash.slice(1) || location.search.slice(1);
+      const p = new URLSearchParams(raw);
+      const code = p.get("error_code"), desc = p.get("error_description"), err = p.get("error");
+      if (!code && !desc && !err) return;
+      if (code === "identity_already_exists") {
+        showStatus(i18n.t("Esse login do Google ou do Discord já está ligado a outra conta do Cubicase. Entre nessa conta, ou escolha outro login."), true);
+      } else if (code === "provider_email_needs_verification") {
+        showStatus(i18n.t("O e-mail dessa conta não está verificado no Google ou no Discord. Verifique o e-mail lá e tente de novo."), true);
+      } else if (["bad_oauth_callback", "bad_oauth_state", "flow_state_expired", "flow_state_not_found"].includes(code)) {
+        showStatus(i18n.t("O pedido expirou ou foi aberto duas vezes. Volte ao Cubicase e tente de novo."), true);
+      } else if (err === "access_denied") {
+        showStatus(i18n.t("Você cancelou a autorização. Volte ao Cubicase e tente de novo quando quiser."), true);
+      } else {
+        showStatus(i18n.t("Não foi possível concluir: {error}", { error: desc || code }), true);
+      }
+    })();
+
     function buildDeepLink(session) {
       const params = new URLSearchParams({
         access_token: session.access_token,

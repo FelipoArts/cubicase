@@ -187,6 +187,42 @@ button {
   background: rgba(255, 255, 255, 0.08);
 }
 
+.btn-icon {
+  padding: 15px 17px;
+  line-height: 0;
+}
+
+.btn-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.btn-discord:hover { color: #7983f5; }
+.btn-github:hover { color: #fff; }
+
+.btn-discord-solid {
+  background: #5865f2;
+  border-color: #5865f2;
+  color: #fff;
+  gap: 8px;
+}
+
+.btn-discord-solid:hover { background: #4752c4; border-color: #4752c4; }
+
+.btn-discord-solid svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.dl-modal-community {
+  margin: 16px 0 10px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 .btn-lg {
   padding: 17px 34px;
   font-size: 16.5px;
