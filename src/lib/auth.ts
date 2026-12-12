@@ -20,6 +20,7 @@
 
 import { open } from "@tauri-apps/plugin-shell";
 import { onOpenUrl, getCurrent } from "@tauri-apps/plugin-deep-link";
+import type { UserIdentity } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabaseClient";
 import { syncProfile } from "@/lib/profile";
 import { startMembershipSync } from "@/lib/membership";
@@ -207,9 +208,34 @@ export async function setPassword(password: string): Promise<void> {
   if (error) throw error;
 }
 
-/** Provedores vinculados à conta logada (ex: ["email", "google"]), para exibir nas configurações. */
-export async function getLinkedProviders(): Promise<string[]> {
+/** Identidades (formas de entrar) da conta logada, para a tela Conta. */
+export async function getIdentities(): Promise<UserIdentity[]> {
   const { data, error } = await supabase.auth.getUserIdentities();
   if (error || !data) return [];
-  return data.identities.map((identity) => identity.provider);
+  return data.identities;
+}
+
+/**
+ * Vincula Google ou Discord à conta JÁ logada, em vez de criar outra conta. O Supabase devolve o endereço de
+ * autorização (com a sessão desta conta) e o login termina no navegador, igual ao login normal: a página /entrar/
+ * devolve a sessão pelo deep link, com o mesmo `state` de proteção. Se o provedor já pertence a OUTRA conta, o
+ * Supabase recusa e a página mostra o motivo.
+ */
+export async function startLinkIdentity(provider: "google" | "discord"): Promise<void> {
+  const state = newAuthState();
+  savePendingState(state);
+  const redirectTo = `${LOGIN_URL}?lang=${getLocale() === "en" ? "en" : "pt"}&state=${state}`;
+  const { data, error } = await supabase.auth.linkIdentity({ provider, options: { redirectTo, skipBrowserRedirect: true } });
+  if (error) throw error;
+  if (!data?.url) throw new Error("no_url");
+  await open(data.url);
+}
+
+/** Tira uma forma de entrar. O Supabase recusa se for a única da conta. */
+export async function unlinkLoginMethod(provider: string): Promise<void> {
+  const identities = await getIdentities();
+  const identity = identities.find((i) => i.provider === provider);
+  if (!identity) return;
+  const { error } = await supabase.auth.unlinkIdentity(identity);
+  if (error) throw error;
 }

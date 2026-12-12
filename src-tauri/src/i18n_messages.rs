@@ -19,6 +19,28 @@ macro_rules! messages {
 }
 
 messages! {
+    // ---------- Notificações do Windows feitas pelo Rust (ver notifier.rs; mesmos textos de src/i18n/messages/notifications.ts) ----------
+    "nt.server.fallback" => ("Seu servidor", "Your server"),
+    "nt.serverOnline.title" => ("{server} está no ar", "{server} is online"),
+    "nt.serverOnline.body" => ("Seus amigos já podem entrar.", "Your friends can join now."),
+    "nt.serverStopped.title" => ("{server} desligou", "{server} shut down"),
+    "nt.serverStopped.body" => ("O servidor foi encerrado.", "The server was stopped."),
+    "nt.serverCrashed.title" => ("{server} caiu", "{server} crashed"),
+    "nt.serverCrashed.bodyGeneric" => ("O servidor parou de forma inesperada. Abra o Cubicase para ver o motivo.", "The server stopped unexpectedly. Open Cubicase to see why."),
+    "nt.serverCrashed.bodyCause" => ("{cause}. Abra o Cubicase para ver o que fazer.", "{cause}. Open Cubicase to see what to do."),
+    "nt.backup.done.title" => ("Backup concluído", "Backup finished"),
+    "nt.backup.done.body" => ("O mundo de {server} foi salvo.", "{server}'s world was saved."),
+    "nt.backup.failed.title" => ("O backup falhou", "The backup failed"),
+    "nt.backup.failed.body" => ("Não consegui salvar o mundo de {server}. Abra o Cubicase para ver o motivo.", "I couldn't save {server}'s world. Open Cubicase to see why."),
+    "nt.player.one.title" => ("{player} entrou em {server}", "{player} joined {server}"),
+    "nt.player.one.body" => ("O servidor tem {count} jogador(es) agora.", "The server has {count} player(s) now."),
+    "nt.player.many.title" => ("{joined} jogadores entraram em {server}", "{joined} players joined {server}"),
+    "nt.player.many.body" => ("O servidor tem {count} jogador(es) agora.", "The server has {count} player(s) now."),
+    "nt.disk.title" => ("Pouco espaço no disco", "Low disk space"),
+    "nt.disk.body" => ("Restam {size} onde {server} grava os dados.", "{size} left where {server} stores its data."),
+    "nt.update.title" => ("Nova versão do Cubicase", "New Cubicase version"),
+    "nt.update.body" => ("A versão {version} está disponível. Ela é instalada na próxima vez que você abrir o Cubicase.", "Version {version} is available. It installs the next time you open Cubicase."),
+
     // ---------- Tray ----------
     "tray.show" => ("Abrir Cubicase", "Open Cubicase"),
     "tray.quit" => ("Sair (encerra servidor e conexão)", "Quit (stops the server and the connection)"),

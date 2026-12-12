@@ -30,6 +30,8 @@ export interface BackupEventPayload {
   fileName?: string | null;
   sizeBytes?: number | null;
   error?: string | null;
+  /** Só no backup automático: "stop", "crash" ou "safety-net". */
+  reason?: string | null;
 }
 
 export const DONE_VISIBLE_MS = 6000;
@@ -97,5 +99,9 @@ export function useBackupState(): BackupUiState {
 /** Liga o evento do Rust ao estado. Chamar uma vez ao montar o app; devolve a função de limpeza. */
 export async function listenBackupEvents(): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
-  return listen<BackupEventPayload>("world-backup", (event) => applyBackupEvent(event.payload));
+  return listen<BackupEventPayload>("world-backup", (event) => {
+    applyBackupEvent(event.payload);
+    // Backup automático feito pelo Rust (parar, crash, segurança): avisa do mesmo jeito de sempre.
+    if (event.payload.source === "auto") void import("@/lib/autoBackup").then((m) => m.reportAutoBackupEvent(event.payload));
+  });
 }

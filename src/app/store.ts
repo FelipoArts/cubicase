@@ -1,3 +1,4 @@
+import { syncSplashEnabled } from "@/lib/startupSplash";
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { ServerInfo } from '@/lib/server';
@@ -125,6 +126,9 @@ interface AppSettings {
   /** Guardar o mundo antes de tirar ou desativar um mod que o servidor carrega (ver autoBackup.ts). */
   backupBeforeModRemoval: boolean;
   setBackupBeforeModRemoval: (enabled: boolean) => void;
+  /** Animação de abertura (janelinha com o logo) ao iniciar o app. Ligada por padrão; ver src/lib/startupSplash.ts. */
+  startupAnimation: boolean;
+  setStartupAnimation: (enabled: boolean) => void;
   // Quando o usuário aceitou o EULA do Minecraft (ISO). null = ainda não aceitou: a
   // criação/importação de servidor pede o aceite antes de gravar eula=true.
   eulaAcceptedAt: string | null;
@@ -203,6 +207,8 @@ interface AppSettings {
   // Console do Minecraft: cada servidor tem sua própria sessão de logs,
   // indexada pelo nome do servidor.
   mcLogsByServer: Record<string, string[]>;
+  /** Número da última linha do console que já está em `mcLogsByServer` (ver src-tauri/src/console_buffer.rs). */
+  consoleSeq: number;
 
   // Setters
   setServerDir: (dir: string) => void;
@@ -242,6 +248,9 @@ interface AppSettings {
   removeImportedServerPath: (path: string) => void;
   setLogs: (logs: string[] | ((prev: string[]) => string[])) => void;
   setMcLogs: (serverName: string, logs: string[] | ((prev: string[]) => string[])) => void;
+  /** Acrescenta linhas do console e guarda, na mesma gravação, o número da última (`seq`). */
+  appendMcLogLines: (serverName: string, lines: string[], seq: number) => void;
+  setConsoleSeq: (seq: number) => void;
   /** Move o histórico do console de `oldName` pra `newName` (usado ao renomear
    * um servidor) — sem isso, sobraria uma chave órfã com o nome antigo. */
   renameMcLogs: (oldName: string, newName: string) => void;
@@ -249,6 +258,11 @@ interface AppSettings {
 
 
 const MAX_LOG_LINE_CHARS = 4000;
+
+/** Últimas 500 linhas; linhas gigantes (stack trace de mod, saída sem quebra) estourariam a cota do localStorage (~5 MB). */
+function boundMcLogs(lines: string[]): string[] {
+  return lines.slice(-500).map((l) => (l.length > MAX_LOG_LINE_CHARS ? l.slice(0, MAX_LOG_LINE_CHARS) + '…' : l));
+}
 
 /**
  * localStorage pode lançar (bloqueado, cheio) — e uma exceção dentro do `set` do Zustand derrubaria a tela.
@@ -286,7 +300,7 @@ export function sanitizePersisted(raw: unknown): Partial<AppSettings> {
   }
   // Preferências de notificação antigas ou corrompidas: completa com o padrão (categoria nova nunca fica indefinida).
   if ('notificationPrefs' in out) out.notificationPrefs = normalizeNotificationPrefs(out.notificationPrefs);
-  for (const key of ['minecraftPort', 'backupRetentionCount', 'backupSafetyNetIntervalHours']) {
+  for (const key of ['minecraftPort', 'backupRetentionCount', 'backupSafetyNetIntervalHours', 'consoleSeq']) {
     if (key in out && (typeof out[key] !== 'number' || !Number.isFinite(out[key] as number))) delete out[key];
   }
   return out as Partial<AppSettings>;
@@ -301,6 +315,8 @@ export const useAppStore = create<AppSettings>()(
       autoBackupEnabled: true,
       backupBeforeModRemoval: true,
       setBackupBeforeModRemoval: (enabled) => set({ backupBeforeModRemoval: enabled }),
+      startupAnimation: true,
+      setStartupAnimation: (enabled) => { set({ startupAnimation: enabled }); syncSplashEnabled(enabled); },
       eulaAcceptedAt: null,
       networkPath: null,
       installPing: true,
@@ -327,6 +343,7 @@ export const useAppStore = create<AppSettings>()(
       importedServerPaths: [],
       logs: [],
       mcLogsByServer: {},
+      consoleSeq: 0,
 
       setServerDir: (dir) => set({ serverDir: dir }),
       setInitialized: (val) => set({ hasInitialized: val }),
@@ -431,10 +448,13 @@ export const useAppStore = create<AppSettings>()(
       setMcLogs: (serverName, logs) => set((state) => {
         const prevLogs = state.mcLogsByServer[serverName] ?? [];
         const newLogs = typeof logs === 'function' ? logs(prevLogs) : logs;
-        // Linhas gigantes (stack trace de mod, saída sem quebra) estourariam a cota do localStorage (~5 MB).
-        const bounded = newLogs.slice(-500).map((l) => (l.length > MAX_LOG_LINE_CHARS ? l.slice(0, MAX_LOG_LINE_CHARS) + '…' : l));
-        return { mcLogsByServer: { ...state.mcLogsByServer, [serverName]: bounded } };
+        return { mcLogsByServer: { ...state.mcLogsByServer, [serverName]: boundMcLogs(newLogs) } };
       }),
+      appendMcLogLines: (serverName, lines, seq) => set((state) => ({
+        mcLogsByServer: { ...state.mcLogsByServer, [serverName]: boundMcLogs([...(state.mcLogsByServer[serverName] ?? []), ...lines]) },
+        consoleSeq: Math.max(state.consoleSeq, seq),
+      })),
+      setConsoleSeq: (seq) => set({ consoleSeq: seq }),
       renameMcLogs: (oldName, newName) => set((state) => {
         if (oldName === newName || !(oldName in state.mcLogsByServer)) return state;
         const { [oldName]: moved, ...rest } = state.mcLogsByServer;
@@ -450,6 +470,7 @@ export const useAppStore = create<AppSettings>()(
         minecraftPort: state.minecraftPort,
         autoBackupEnabled: state.autoBackupEnabled,
         backupBeforeModRemoval: state.backupBeforeModRemoval,
+        startupAnimation: state.startupAnimation,
         eulaAcceptedAt: state.eulaAcceptedAt,
         installPing: state.installPing,
         notificationPrefs: state.notificationPrefs,
@@ -465,6 +486,7 @@ export const useAppStore = create<AppSettings>()(
         importedServerPaths: state.importedServerPaths,
         logs: state.logs,
         mcLogsByServer: state.mcLogsByServer,
+        consoleSeq: state.consoleSeq,
       }),
       // Força `mode` a nascer igual à preferência (defaultTab) a cada boot do
       // app — sem isso, `mode` (persistido só pra sobreviver a F5 durante dev)

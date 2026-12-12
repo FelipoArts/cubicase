@@ -1,6 +1,7 @@
+import { invoke } from "@tauri-apps/api/core";
 import { t, type TKey, type TVars } from "@/i18n";
 import { useAppStore } from "@/app/store";
-import { DEFAULT_COOLDOWN_MS, shouldSendNotification, type NotificationCategory } from "@/lib/notificationPrefs";
+import { DEFAULT_COOLDOWN_MS, shouldSendNotification, type NotificationCategory, type NotificationPrefs } from "@/lib/notificationPrefs";
 
 // Envio das notificações (as regras e as categorias estão em notificationPrefs.ts, sem depender da store).
 
@@ -67,6 +68,14 @@ export async function notify(category: NotificationCategory, content: NotifyCont
   } catch {
     return false;
   }
+}
+
+/**
+ * Copia as preferências de notificação para o Rust, que avisa sozinho (servidor no ar/desligou/caiu, backup, jogador
+ * entrou, pouco disco) mesmo com a janela escondida: src-tauri/src/notifier.rs.
+ */
+export function pushNotificationPrefs(prefs: NotificationPrefs): Promise<void> {
+  return invoke<void>("set_notification_prefs", { enabled: prefs.enabled, categories: prefs.categories }).catch(() => {});
 }
 
 /** Nome para o texto do aviso: o do servidor, ou "Seu servidor" quando não se sabe qual é. */

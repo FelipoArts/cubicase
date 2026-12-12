@@ -3,7 +3,6 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { pushDiagnostic } from "@/app/diagnostics";
 import { t } from "@/i18n";
-import { notify } from "@/lib/notifications";
 
 // ============================================================
 // Auto-atualização
@@ -158,7 +157,7 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
         const update = await check();
         if (update) {
           set({ phase: "available", version: update.version, notes: update.body ?? null, update, dismissed: false });
-          void notify("updateAvailable", { title: "nt.update.title", body: "nt.update.body", vars: { version: update.version } }, { key: update.version, cooldownMs: 24 * 60 * 60_000 });
+          // A notificação "Nova versão do Cubicase" é do Rust (src-tauri/src/update_watch.rs): sai com a janela escondida.
         } else {
           set({ phase: "idle", update: null, version: null });
         }

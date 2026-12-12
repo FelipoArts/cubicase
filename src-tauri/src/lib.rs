@@ -47,6 +47,12 @@ mod worlds;
 mod perf;
 mod account_auth;
 mod radmin;
+mod auto_backup;
+mod console_buffer;
+mod notifier;
+mod update_watch;
+mod splash;
+mod webview_power;
 #[cfg(test)]
 mod tests;
 
@@ -2301,7 +2307,10 @@ async fn start_minecraft_server(
     // `pty_pair.master` precisa continuar vivo enquanto o reader/writer
     // clonados dele estiverem em uso — movido pra dentro desta thread só pra
     // não ser descartado cedo demais (não é usado diretamente aqui).
+    // Novo servidor, console novo (os números das linhas não recomeçam: ver console_buffer.rs).
+    console_buffer::clear();
     let app_pty = app.clone();
+    let server_dir_pty = server_dir.clone();
     let state_pty_handle = app.state::<AppState>().inner() as *const AppState as usize;
     let pty_master_keepalive = pty_pair.master;
     std::thread::spawn(move || {
@@ -2314,7 +2323,7 @@ async fn start_minecraft_server(
                     log_to_file(&app_pty, &format!("[MC-PTY] {}", l));
                     // Resposta a uma pergunta de TPS feita pelo próprio app: não vai para o console (ver perf.rs).
                     if !perf::on_line(&app_pty, &l) {
-                        let _ = app_pty.emit("minecraft-log", &l);
+                        console_buffer::emit(&app_pty, &l);
                         panel_agent::push_minecraft_log_line(&l);
                     }
                     let state_ref = unsafe { &*(state_pty_handle as *const AppState) };
@@ -2325,6 +2334,7 @@ async fn start_minecraft_server(
                         state_ref.minecraft_was_online.store(true, Ordering::SeqCst);
                         let _ = app_pty.emit("minecraft-status-changed", "online");
                         report_mc_status(&app_pty, state_ref, "online");
+                        notifier::server_online(&app_pty, &server_dir_pty);
                     }
                     // Guardar a causa raiz do crash (primeiro padrão reconhecido vence —
                     // erros em cascata depois costumam ser só consequência do primeiro).
@@ -2338,11 +2348,17 @@ async fn start_minecraft_server(
                     // minecraft_online_players) em sincronia com o mesmo log que o
                     // frontend já usa para o painel de Jogadores.
                     if let Some((name, joined)) = parse_player_event(&l) {
-                        let mut players = state_ref.minecraft_online_players.lock().unwrap_or_else(|e| e.into_inner());
-                        if joined {
-                            players.insert(name);
-                        } else {
-                            players.remove(&name);
+                        let newly_joined = {
+                            let mut players = state_ref.minecraft_online_players.lock().unwrap_or_else(|e| e.into_inner());
+                            if joined {
+                                players.insert(name.clone())
+                            } else {
+                                players.remove(&name);
+                                false
+                            }
+                        };
+                        if newly_joined {
+                            notifier::player_joined(&app_pty, &server_dir_pty, &name);
                         }
                     }
                     // Resposta do comando `list` (pedido pelo painel web ao
@@ -2363,6 +2379,7 @@ async fn start_minecraft_server(
     // --- Rotina de polling TCP para detectar quando o servidor está online ---
     // Reusa `server_port` já resolvido acima (server.properties, com fallback em local_port).
     let app_tcp = app.clone();
+    let server_dir_tcp = server_dir.clone();
     let state_tcp_handle = app.state::<AppState>().inner() as *const AppState as usize;
     tauri::async_runtime::spawn(async move {
         loop {
@@ -2397,6 +2414,7 @@ async fn start_minecraft_server(
                 state_ref.minecraft_was_online.store(true, Ordering::SeqCst);
                 let _ = app_tcp.emit("minecraft-status-changed", "online");
                 report_mc_status(&app_tcp, state_ref, "online");
+                notifier::server_online(&app_tcp, &server_dir_tcp);
                 break;
             }
 
@@ -2412,6 +2430,9 @@ async fn start_minecraft_server(
     // Um único `System` é mantido vivo entre iterações para que o cálculo de
     // uso de CPU seja um delta correto (não a média desde o boot da máquina).
     let app_resources = app.clone();
+    let server_dir_resources = server_dir.clone();
+    auto_backup::reset_safety_net();
+    notifier::reset_disk_watch();
     let state_resources_handle = app.state::<AppState>().inner() as *const AppState as usize;
     std::thread::spawn(move || {
         let mut sys = System::new_all();
@@ -2433,6 +2454,10 @@ async fn start_minecraft_server(
             // só quando algo mudou (jogador entrou/saiu...) ou no sinal de vida (a central considera o status velho
             // depois de 5 min). Antes mandava a cada ~45 s mudando ou não, o que enchia a cota de escrita da central.
             report_mc_status(&app_resources, state_ref, "online");
+
+            // Backup de segurança para sessões longas que ninguém para (ver auto_backup.rs): este tick de ~15 s é o relógio.
+            auto_backup::tick_safety_net(&app_resources, &server_dir_resources);
+            notifier::disk_tick(&app_resources, &server_dir_resources);
 
             // No Windows, mc_pid é o PID do `cmd.exe` usado só como wrapper (ver
             // início de start_minecraft_server — roda "chcp 65001" antes do Java).
@@ -2616,6 +2641,12 @@ async fn start_minecraft_server(
 
         if outcome == McShutdownOutcome::Normal {
             log_to_file(&app_monitor, "[MC] Parada NORMAL detectada. Emitindo 'offline'.");
+            // Antes do evento: quando a interface perceber que parou, `auto_backup_busy` já diz que há backup a caminho.
+            auto_backup::on_server_stopped(&app_monitor, &server_dir_monitor, false);
+            // "Desligou": só quando o servidor chegou a ficar no ar (uma subida que falhou não vira aviso de parada).
+            if unsafe { &*(state_monitor_handle as *const AppState) }.minecraft_was_online.load(Ordering::SeqCst) {
+                notifier::server_stopped(&app_monitor, &server_dir_monitor);
+            }
             let _ = app_monitor.emit("minecraft-status-changed", "offline");
             let state_ref = unsafe { &*(state_monitor_handle as *const AppState) };
             report_mc_status(&app_monitor, state_ref, "offline");
@@ -2626,6 +2657,8 @@ async fn start_minecraft_server(
                 format!("exit_code={:?}, stop_requested={}, crash_reports_aumentou={}", exit_code, stop_requested, has_new_crash_report)
             };
             log_to_file(&app_monitor, &format!("[MC] CRASH detectado ({}). Causa conhecida: {:?}. Emitindo 'crashed'.", reason, known_cause));
+            auto_backup::on_server_stopped(&app_monitor, &server_dir_monitor, true);
+            notifier::server_crashed(&app_monitor, &server_dir_monitor, known_cause.as_ref().map(|(_, title, _)| title.as_str()));
             let _ = app_monitor.emit("minecraft-status-changed", "crashed");
             let state_ref = unsafe { &*(state_monitor_handle as *const AppState) };
             report_mc_status(&app_monitor, state_ref, "crashed");
@@ -3793,11 +3826,19 @@ struct BackupEvent {
     file_name: Option<String>,
     size_bytes: Option<u64>,
     error: Option<String>,
+    /// Só no backup automático ("stop", "crash" ou "safety-net"): a interface mostra o motivo no aviso.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
 }
 
 /// Faz o backup normal do mundo avisando a interface do começo ao fim. Só um por vez: o zip é escrito num arquivo
 /// temporário que cada novo backup limpa ao começar, então dois ao mesmo tempo estragariam um ao outro.
 fn run_tracked_backup(app: &tauri::AppHandle, server_dir: &str, backups_dir: &str, source: &str) -> Result<BackupInfo, String> {
+    run_tracked_backup_as(app, server_dir, backups_dir, source, None)
+}
+
+/// Igual a `run_tracked_backup`, com o motivo (só o backup automático informa) no evento.
+fn run_tracked_backup_as(app: &tauri::AppHandle, server_dir: &str, backups_dir: &str, source: &str, reason: Option<&str>) -> Result<BackupInfo, String> {
     if BACKUP_RUNNING.swap(true, Ordering::SeqCst) {
         return Err(tr!("backup.alreadyRunning"));
     }
@@ -3809,6 +3850,7 @@ fn run_tracked_backup(app: &tauri::AppHandle, server_dir: &str, backups_dir: &st
         file_name: info.map(|i| i.file_name.clone()),
         size_bytes: info.map(|i| i.size_bytes),
         error,
+        reason: reason.map(|r| r.to_string()),
     };
     let _ = app.emit("world-backup", event("started", None, None));
     let result = create_world_backup(server_dir, backups_dir, "");
@@ -7120,7 +7162,8 @@ async fn quit_app_fully(app: tauri::AppHandle) {
 /// servidor Minecraft nem na rede mesh.
 #[tauri::command]
 fn hide_window_to_tray(window: tauri::WebviewWindow) {
-  let _ = window.hide();
+  // Esconde e avisa o WebView2 (ver webview_power.rs): sem isso ele continua desenhando por trás.
+  webview_power::hide_main(window.app_handle());
 }
 
 pub fn run() {
@@ -7158,10 +7201,9 @@ pub fn run() {
     // esse callback roda NA INSTÂNCIA JÁ ABERTA: só reexibimos a janela dela
     // em vez de deixar um segundo processo subir.
     .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-      if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
+      // Durante a abertura (splash) a principal ainda está escondida de propósito: não a mostra por fora.
+      if !splash::is_showing(app) {
+        webview_power::show_main(app);
       }
       // Se a segunda instância foi disparada por um deep link (login via
       // navegador — ver docs/entrar/), repassa a URL pro frontend em vez de
@@ -7276,9 +7318,8 @@ pub fn run() {
         .on_menu_event(|app, event| {
           match event.id().as_ref() {
             "show" => {
-              if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.set_focus();
+              if !splash::is_showing(app) {
+                webview_power::show_main(app);
               }
             }
             "quit" => {
@@ -7298,16 +7339,21 @@ pub fn run() {
           // Discord/Steam), sem precisar abrir o menu do tray.
           if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
             let app = tray.app_handle();
-            if let Some(win) = app.get_webview_window("main") {
-              let _ = win.show();
-              let _ = win.set_focus();
+            if !splash::is_showing(app) {
+              webview_power::show_main(app);
             }
           }
         })
         .build(app)?;
 
+      // Abertura animada (ou, se desligada, a principal já): ver splash.rs.
+      splash::setup(app.handle());
+      // Confere atualização de 4 em 4 horas mesmo com a janela escondida (ver update_watch.rs).
+      update_watch::start(app.handle().clone());
+
       Ok(())
     })
+    .manage(splash::SplashState::default())
     .manage(AppState {
         active_short_code: active_short_code.clone(),
         active_server_dir: active_server_dir.clone(),
@@ -7316,6 +7362,11 @@ pub fn run() {
     .manage(registry)
     .manage(telemetry)
     .invoke_handler(tauri::generate_handler![
+       console_buffer::get_console_since, notifier::set_notification_prefs, auto_backup::set_auto_backup_settings, auto_backup::auto_backup_busy, splash::get_startup_state,
+       splash::set_startup_state,
+       splash::splash_done,
+       splash::is_splash_enabled,
+       splash::set_splash_enabled,
        set_locale,
        start_network_node,
        set_account_token,
@@ -7447,6 +7498,11 @@ pub fn run() {
       // padrão e pedimos pro frontend mostrar um modal perguntando o que
       // fazer; a escolha chega de volta via os comandos quit_app_fully /
       // hide_window_to_tray acima (ver CloseAppModal no frontend).
+      // Só a janela principal pergunta. Outras (a de abertura/splash, fechada por splash::finish) fecham normalmente:
+      // sem este filtro, fechar o splash emitia "close-requested" e a principal abria o modal de fechar sozinha.
+      if window.label() != "main" {
+        return;
+      }
       if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         let _ = window.emit("close-requested", ());

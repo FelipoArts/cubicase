@@ -36,13 +36,13 @@ import { useUpdaterStore } from "@/app/updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { sendInstallPing } from "@/lib/installPing";
 import { applySnapshot, markMilestone } from "@/lib/milestones";
-import { notify, serverLabel } from "@/lib/notifications";
-import { useNotificationWatchers } from "@/app/useNotificationWatchers";
+import { notify, serverLabel, pushNotificationPrefs } from "@/lib/notifications";
 import { analyzeCrashText } from "@/lib/crashAnalyzer";
 import { createLagMonitor } from "@/lib/lagDetector";
 import { usePerfStore, type PerfState } from "@/lib/perfMonitor";
 import { createResourceMonitor, explainResourceBottleneck, type ResourceSnapshot } from "@/lib/resourceDiagnostics";
-import { maybeBackupWorld } from "@/lib/autoBackup";
+import { pushAutoBackupSettings } from "@/lib/autoBackup";
+import { catchUpConsole, isNewConsoleLine, type ConsoleLine } from "@/lib/consoleSync";
 import { connectAddressFor } from "@/lib/connectAddress";
 import { t, useT } from "@/i18n";
 import { initNativeLocaleSync } from "@/i18n/native";
@@ -91,9 +91,6 @@ function Home() {
       clearInterval(interval);
     };
   }, []);
-
-  // Avisos que nascem de observar o estado: quem entrou no servidor e pouco espaço no disco.
-  useNotificationWatchers();
 
   // Contagem anônima de instalações (1x por dia, desligável em Configurações > Privacidade): ver lib/installPing.ts.
   const installPing = useAppStore((s) => s.installPing);
@@ -236,10 +233,24 @@ function Home() {
   // Amostra mais recente exposta pra UI (indicador de saúde na HostView) —
   // não precisa de histórico, só o valor mais atual.
   const [resourceSample, setResourceSample] = useState<ResourceSnapshot | null>(null);
-  // Timestamp do último backup automático (qualquer motivo) do servidor
-  // atual — usado pelo "backup de segurança" pra saber quando já se passou
-  // tempo suficiente numa sessão longa. Resetado a cada novo start.
-  const lastAutoBackupAtRef = useRef<number>(Date.now());
+
+  // Preferências de notificação → Rust, que avisa servidor no ar/desligou/caiu, backup, jogador entrou e disco cheio.
+  useEffect(() => {
+    void pushNotificationPrefs(useAppStore.getState().notificationPrefs);
+    return useAppStore.subscribe((s, prev) => {
+      if (s.notificationPrefs !== prev.notificationPrefs) void pushNotificationPrefs(s.notificationPrefs);
+    });
+  }, []);
+
+  // Preferências de backup automático → Rust, que faz os backups (parar, crash, segurança) mesmo com a janela escondida.
+  useEffect(() => {
+    void pushAutoBackupSettings(useAppStore.getState());
+    return useAppStore.subscribe((s, prev) => {
+      if (s.autoBackupEnabled !== prev.autoBackupEnabled || s.backupRetentionCount !== prev.backupRetentionCount || s.backupSafetyNetIntervalHours !== prev.backupSafetyNetIntervalHours) {
+        void pushAutoBackupSettings(s);
+      }
+    });
+  }, []);
 
   // Sincronizar refs
   useEffect(() => { selectedServerRef.current = selectedServer; }, [selectedServer]);
@@ -577,28 +588,10 @@ function Home() {
 
       const unMcStatus = await listen<string>("minecraft-status-changed", (event) => {
         const status = event.payload as ServerStatus;
-        const previousStatus = useAppStore.getState().serverStatus;
         setServerStatus(status);
 
-        // Notificações do Windows (só aparecem com a janela fora de foco; ver lib/notifications.ts).
-        const notifyServer = serverLabel(useAppStore.getState().runningServer);
-        if (status === "online") {
-          void notify("serverState", { title: "nt.serverOnline.title", body: "nt.serverOnline.body", vars: { server: notifyServer } }, { key: notifyServer });
-        } else if (status === "offline" && (previousStatus === "online" || previousStatus === "stopping")) {
-          void notify("serverState", { title: "nt.serverStopped.title", body: "nt.serverStopped.body", vars: { server: notifyServer } }, { key: notifyServer });
-        } else if (status === "crashed") {
-          // A análise da causa (mc-diagnostic) chega junto ou logo depois: espera um instante para poder citá-la.
-          setTimeout(() => {
-            const cause = useAppStore.getState().lastCrashInfo?.title;
-            void notify(
-              "serverCrashed",
-              cause
-                ? { title: "nt.serverCrashed.title", body: "nt.serverCrashed.bodyCause", vars: { server: notifyServer, cause } }
-                : { title: "nt.serverCrashed.title", body: "nt.serverCrashed.bodyGeneric", vars: { server: notifyServer } },
-              { key: notifyServer, cooldownMs: 60_000 },
-            );
-          }, 1500);
-        }
+        // As notificações do Windows de servidor no ar / desligou / caiu são do Rust (src-tauri/src/notifier.rs): ele
+        // continua avisando com a janela escondida.
 
         // Fora do estado "online" não há jogadores conectados: zera a lista
         // para não reportar jogadores desatualizados na próxima vez que ficar online.
@@ -614,7 +607,6 @@ function Home() {
           latestResourceSampleRef.current = null;
           setResourceSample(null);
           usePerfStore.getState().reset();
-          lastAutoBackupAtRef.current = Date.now();
         }
 
         let statusMsg = "";
@@ -627,23 +619,15 @@ function Home() {
         }
         if (statusMsg) appendMcLogToRunningServer(statusMsg);
 
-        // Backup automático na parada normal e no crash (ver src/lib/autoBackup.ts) —
-        // pula sozinho se o mundo não mudou desde o último backup (exceto em crash).
-        if (status === "offline" || status === "crashed") {
-          const runningServerName = useAppStore.getState().runningServer;
-          const serverInfo = runningServerName
-            ? localServersRef.current.find(s => s.name === runningServerName)
-            : null;
-          if (serverInfo) {
-            const { autoBackupEnabled: enabled, backupRetentionCount: retentionCount } = useAppStore.getState();
-            maybeBackupWorld(serverInfo.path, serverInfo.name, status === "crashed" ? "crash" : "stop", { enabled, retentionCount });
-          }
-        }
+        // O backup automático na parada normal e no crash é do Rust (src-tauri/src/auto_backup.rs): ele continua
+        // funcionando com a janela escondida. A interface só recebe o evento `world-backup` e avisa (autoBackup.ts).
       });
       if (cancelled) unMcStatus(); else unlistenMcStatus = unMcStatus;
 
-      const unMcLogs = await listen<string>("minecraft-log", (event) => {
-        const line = event.payload.trim();
+      const unMcLogs = await listen<ConsoleLine>("minecraft-log", (event) => {
+        // Cada linha chega numerada pelo Rust (console_buffer.rs): a que a reposição já trouxe não entra duas vezes.
+        if (!isNewConsoleLine(event.payload.seq, useAppStore.getState().consoleSeq)) return;
+        const line = event.payload.line.trim();
         // Não há RCON/consulta de estado disponível — a lista de jogadores online
         // (exibida no painel de Jogadores) é derivada das mensagens padrão do
         // servidor vanilla ("X joined/left the game"). O nome é sempre a última
@@ -676,7 +660,10 @@ function Home() {
 
         usePerfStore.getState().noteLagLine(line);
 
-        appendMcLogToRunningServer(event.payload);
+        const logState = useAppStore.getState();
+        const logTarget = logState.runningServer ?? logState.selectedServer;
+        if (logTarget) logState.appendMcLogLines(logTarget, [event.payload.line], event.payload.seq);
+        else logState.setConsoleSeq(event.payload.seq);
       });
       if (cancelled) unMcLogs(); else unlistenMcLogs = unMcLogs;
 
@@ -695,22 +682,7 @@ function Home() {
           const ramServer = serverLabel(useAppStore.getState().runningServer);
           void notify("performance", { title: "nt.perf.ram.title", body: "nt.perf.ram.body", vars: { server: ramServer } }, { key: `ram:${ramServer}`, cooldownMs: 10 * 60_000 });
         }
-
-        // "Backup de segurança": reaproveita este tick de ~15s como relógio
-        // pra sessões longas que nunca são paradas manualmente (ver
-        // src/lib/autoBackup.ts) — sem precisar de um novo timer.
-        const safetyNetIntervalMs = useAppStore.getState().backupSafetyNetIntervalHours * 60 * 60 * 1000;
-        if (Date.now() - lastAutoBackupAtRef.current >= safetyNetIntervalMs) {
-          lastAutoBackupAtRef.current = Date.now();
-          const runningServerName = useAppStore.getState().runningServer;
-          const serverInfo = runningServerName
-            ? localServersRef.current.find(s => s.name === runningServerName)
-            : null;
-          if (serverInfo) {
-            const { autoBackupEnabled: enabled, backupRetentionCount: retentionCount } = useAppStore.getState();
-            maybeBackupWorld(serverInfo.path, serverInfo.name, "safety-net", { enabled, retentionCount });
-          }
-        }
+        // O "backup de segurança" (sessões longas que ninguém para) também é do Rust, que usa o mesmo tick de ~15 s.
       });
       if (cancelled) unResourceSample(); else unlistenResourceSample = unResourceSample;
 
@@ -751,6 +723,8 @@ function Home() {
           // (se houver) não reflete mais a realidade.
           useAppStore.getState().setGuestConnectedShortCode(null);
         }
+        // Linhas que o servidor escreveu enquanto a interface não estava ouvindo (recarga; na fase 3, janela recriada).
+        await catchUpConsole();
         if (status.minecraftStatus === "online") {
           invoke<PerfState>("get_perf_state").then((p) => usePerfStore.getState().setPerf(p)).catch(() => {});
           setServerStatus("online");

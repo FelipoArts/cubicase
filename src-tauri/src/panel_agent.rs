@@ -537,7 +537,7 @@ async fn run_remote_backup(app: &AppHandle, tx: &UnboundedSender<String>, server
             format!("[Painel] Backup do mundo falhou: {}", e)
         }
     };
-    let _ = app.emit("minecraft-log", &line);
+    crate::console_buffer::emit(&app, &line);
     let _ = tx.send(serde_json::json!({ "type": "log_line", "line": line, "ts": now_iso() }).to_string());
 }
 
@@ -551,7 +551,7 @@ fn by_suffix(by: &Option<String>) -> String {
 fn announce_panel_action(app: &AppHandle, tx: &UnboundedSender<String>, by: &Option<String>, what: &str) {
     let Some(name) = by else { return; };
     let line = format!("[Painel] {} {}.", name, what);
-    let _ = app.emit("minecraft-log", &line);
+    crate::console_buffer::emit(&app, &line);
     let _ = tx.send(serde_json::json!({ "type": "log_line", "line": line, "ts": now_iso() }).to_string());
 }
 
@@ -587,7 +587,7 @@ async fn handle_incoming_message(app: &AppHandle, raw: &str, tx: &tokio::sync::m
                 Some(name) => format!("> {} (via painel web — {})", command, name),
                 None => format!("> {} (via painel web)", command),
             };
-            let _ = app.emit("minecraft-log", &echo);
+            crate::console_buffer::emit(&app, &echo);
             let _ = tx.send(serde_json::json!({ "type": "log_line", "line": echo, "ts": now_iso() }).to_string());
 
             let state = app.state::<AppState>();
@@ -693,7 +693,7 @@ async fn handle_incoming_message(app: &AppHandle, raw: &str, tx: &tokio::sync::m
                 Some(name) => format!("> {} (via painel web — {})", command, name),
                 None => format!("> {} (via painel web)", command),
             };
-            let _ = app.emit("minecraft-log", &echo);
+            crate::console_buffer::emit(&app, &echo);
             let _ = tx.send(serde_json::json!({ "type": "log_line", "line": echo, "ts": now_iso() }).to_string());
 
             let state = app.state::<AppState>();

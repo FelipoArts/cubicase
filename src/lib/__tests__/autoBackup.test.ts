@@ -17,7 +17,7 @@ vi.mock("@/lib/server", () => ({
 }));
 
 // Importado depois dos mocks acima (autoBackup.ts importa invoke/pushDiagnostic no topo).
-const { maybeBackupWorld, waitForPendingBackup, removalNeedsBackup, shouldSkipBeforeMods, BEFORE_MODS_WINDOW_MS } = await import("@/lib/autoBackup");
+const { maybeBackupWorld, waitForPendingBackup, pushAutoBackupSettings, reportAutoBackupEvent, removalNeedsBackup, shouldSkipBeforeMods, BEFORE_MODS_WINDOW_MS } = await import("@/lib/autoBackup");
 
 // Cada teste usa um serverDir próprio: o módulo guarda estado (último mtime
 // já salvo, "backup em andamento") em Maps no nível do módulo, que persistem
@@ -196,7 +196,23 @@ describe("maybeBackupWorld", () => {
 describe("waitForPendingBackup", () => {
   it("resolve na hora quando não há backup em andamento para o serverDir", async () => {
     const dir = freshDir();
-    // Não deveria travar nem exigir nenhum mock de invoke — nada em voo.
+    // Nada em voo no app e o Rust também não está fazendo backup.
+    mockInvokeImpl({ auto_backup_busy: () => false });
+    await expect(waitForPendingBackup(dir)).resolves.toBeUndefined();
+  });
+
+  it("espera o backup automático do Rust (parar/crash/segurança) terminar", async () => {
+    const dir = freshDir();
+    const answers = [true, true, false];
+    mockInvokeImpl({ auto_backup_busy: () => answers.shift() });
+    await waitForPendingBackup(dir);
+    expect(answers).toEqual([]); // perguntou até o Rust dizer que acabou
+    expect(invokeMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("não trava a ação se o comando do Rust falhar", async () => {
+    const dir = freshDir();
+    invokeMock.mockImplementation(() => Promise.reject(new Error("sem backend")));
     await expect(waitForPendingBackup(dir)).resolves.toBeUndefined();
   });
 
@@ -256,5 +272,27 @@ describe("backup antes de remover mods", () => {
     await maybeBackupWorld(dir, nameFor(dir), "before-mods", opts);
     const calls = invokeMock.mock.calls.filter((c) => c[0] === "backup_world");
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("backup automático feito pelo Rust", () => {
+  it("copia as preferências para o Rust (inteiros, nunca negativos)", async () => {
+    mockInvokeImpl({ set_auto_backup_settings: () => undefined });
+    await pushAutoBackupSettings({ autoBackupEnabled: false, backupRetentionCount: 7.9, backupSafetyNetIntervalHours: -2 });
+    expect(invokeMock).toHaveBeenCalledWith("set_auto_backup_settings", { enabled: false, retentionCount: 7, safetyNetHours: 0 });
+  });
+
+  it("avisa quando o backup terminou (diagnóstico informativo) e ignora o começo", async () => {
+    await reportAutoBackupEvent({ state: "started", serverName: "Mundo", reason: "stop" });
+    expect(pushDiagnosticMock).not.toHaveBeenCalled();
+    await reportAutoBackupEvent({ state: "finished", serverName: "Mundo", reason: "crash" });
+    expect(pushDiagnosticMock).toHaveBeenCalledTimes(1);
+    expect(pushDiagnosticMock.mock.calls[0][0]).toMatchObject({ level: "info" });
+  });
+
+  it("avisa quando falhou (diagnóstico de aviso, não de erro)", async () => {
+    await reportAutoBackupEvent({ state: "failed", serverName: "Mundo", reason: "safety-net", error: "disco cheio" });
+    expect(pushDiagnosticMock).toHaveBeenCalledTimes(1);
+    expect(pushDiagnosticMock.mock.calls[0][0]).toMatchObject({ level: "warning" });
   });
 });

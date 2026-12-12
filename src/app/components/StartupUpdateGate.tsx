@@ -4,6 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useTheme } from "next-themes";
 import { useUpdaterStore } from "@/app/updater";
+import { useAppStore } from "@/app/store";
+import { pushStartupState, samePayload, splashPayload, syncSplashEnabled, type SplashPayload } from "@/lib/startupSplash";
 import { useT } from "@/i18n";
 
 // ============================================================
@@ -28,7 +30,21 @@ export function StartupUpdateGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setMounted(true);
+    // A janela de abertura (splash) é outra janela: conta para ela em que pé está a checagem/atualização.
+    let last: SplashPayload | null = null;
+    const publish = () => {
+      const s = useUpdaterStore.getState();
+      const next = splashPayload({ startup: s.startup, phase: s.phase, progress: s.progress, version: s.version });
+      if (samePayload(last, next)) return;
+      last = next;
+      pushStartupState(next);
+    };
+    publish();
+    const unsubscribe = useUpdaterStore.subscribe(publish);
+    // Garante que o marcador do Rust bate com a preferência salva (ele decide ANTES de a interface carregar).
+    syncSplashEnabled(useAppStore.getState().startupAnimation);
     void useUpdaterStore.getState().runStartupUpdate();
+    return unsubscribe;
   }, []);
 
   if (startup === "open") return <>{children}</>;

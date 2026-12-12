@@ -77,7 +77,6 @@ describe("quando uma notificação sai", () => {
 
 import { ptBR, en } from "@/i18n/messages";
 import { sanitizePersisted, useAppStore } from "@/app/store";
-import { joinedSummary, LOW_DISK_BYTES } from "@/app/useNotificationWatchers";
 
 describe("textos das notificações", () => {
   it("cada categoria tem título e explicação nos dois idiomas (a tela de Configurações usa esses nomes)", () => {
@@ -115,13 +114,3 @@ describe("preferências na store", () => {
   });
 });
 
-describe("ajudantes dos observadores", () => {
-  it("um jogador, ou vários que entraram em seguida", () => {
-    expect(joinedSummary(["Ana"])).toEqual({ many: false, first: "Ana", count: 1 });
-    expect(joinedSummary(["Ana", "Beto", "Cris"])).toEqual({ many: true, first: "Ana", count: 3 });
-  });
-
-  it("o limite de disco é de 5 GB", () => {
-    expect(LOW_DISK_BYTES).toBe(5 * 1024 ** 3);
-  });
-});

@@ -360,7 +360,7 @@ pub async fn free_disk_bytes(path: String) -> Result<u64, String> {
     free_space_for(Path::new(&path)).ok_or_else(|| "UNKNOWN".to_string())
 }
 
-fn free_space_for(path: &Path) -> Option<u64> {
+pub(crate) fn free_space_for(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
     let target = norm_path(&path.to_string_lossy());
     disks

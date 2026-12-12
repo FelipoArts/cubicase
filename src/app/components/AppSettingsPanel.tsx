@@ -20,7 +20,8 @@ import { LanguageSelector } from "@/app/components/LanguageSelector";
 import { NotificationSettings } from "@/app/components/NotificationSettings";
 import { useT, formatDateTime, type TKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { requireAuth, logout, setPassword, getLinkedProviders } from "@/lib/auth";
+import { requireAuth, logout, setPassword } from "@/lib/auth";
+import { LoginMethods } from "@/app/components/LoginMethods";
 import { getJavaVersion, updateWakeOnDemandConfig } from "@/lib/server";
 import { isJREInstalled, getJREPath } from "@/lib/jre";
 import {
@@ -106,6 +107,8 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
 
   const autoBackupEnabled = useAppStore((s) => s.autoBackupEnabled);
   const setAutoBackupEnabled = useAppStore((s) => s.setAutoBackupEnabled);
+  const startupAnimation = useAppStore((s) => s.startupAnimation);
+  const setStartupAnimation = useAppStore((s) => s.setStartupAnimation);
   const backupBeforeModRemoval = useAppStore((s) => s.backupBeforeModRemoval);
   const setBackupBeforeModRemoval = useAppStore((s) => s.setBackupBeforeModRemoval);
   const backupRetentionCount = useAppStore((s) => s.backupRetentionCount);
@@ -116,14 +119,8 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
   const user = useAppStore((s) => s.user);
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [providers, setProviders] = useState<string[]>([]);
   const [newPassword, setNewPassword] = useState("");
   const [passwordStatus, setPasswordStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-
-  useEffect(() => {
-    if (!user) { setProviders([]); return; }
-    getLinkedProviders().then(setProviders);
-  }, [user]);
 
   // Estado local, de propósito — igual a `providers` acima. Nunca deve virar
   // campo do store: entitlement precisa ser sempre reverificado ao vivo no
@@ -333,6 +330,12 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
       <Section title={t("language.label")} hint={t("language.hint")}>
         <LanguageSelector compact />
       </Section>
+      <Section title={t("settings.startupAnimation.title")} hint={t("settings.startupAnimation.hint")}>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm text-theme-primary">{startupAnimation ? t("settings.backups.on") : t("settings.backups.off")}</p>
+          <Switch checked={startupAnimation} onChange={() => setStartupAnimation(!startupAnimation)} />
+        </div>
+      </Section>
     </div>
   );
 
@@ -470,8 +473,8 @@ export function AppSettingsPanel({ isOpen, onClose, initialCategory, onOpenPlus 
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-theme-secondary">{t("settings.account.loggedAs")}</p>
               <p className="text-sm font-bold text-theme-primary">{user.email}</p>
-              {providers.length > 0 && <p className="text-[11px] text-theme-secondary">{t("settings.account.providers", { providers: providers.join(", ") })}</p>}
             </div>
+            <LoginMethods />
             <ProfileEditor />
             <div className="space-y-1.5">
               <p className="text-xs font-bold text-theme-primary">{t("settings.account.setPassword")}</p>
