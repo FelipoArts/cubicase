@@ -48,6 +48,14 @@ pub fn hide_main(app: &AppHandle) {
   set_main_visible(app, false);
 }
 
+/// Como `show_main`, mas sem puxar o foco (a pessoa está em outro programa e não deve ser interrompida).
+pub fn show_main_without_focus(app: &AppHandle) {
+  set_main_visible(app, true);
+  if let Some(win) = app.get_webview_window("main") {
+    let _ = win.show();
+  }
+}
+
 /// Mostra a janela principal (volta a desenhar antes de aparecer).
 pub fn show_main(app: &AppHandle) {
   set_main_visible(app, true);

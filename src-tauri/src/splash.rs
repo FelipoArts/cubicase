@@ -57,7 +57,13 @@ pub fn is_enabled(app: &AppHandle) -> bool {
 
 /// Mostra a janela principal (e fecha a abertura, se ainda existir). Pode ser chamada mais de uma vez.
 pub fn finish(app: &AppHandle) {
-  crate::webview_power::show_main(app);
+  // Se a pessoa já foi para outro programa (a abertura perdeu o foco), a principal aparece sem roubar o foco dele.
+  let had_focus = app.get_webview_window(SPLASH_LABEL).map_or(true, |w| w.is_focused().unwrap_or(true));
+  if had_focus {
+    crate::webview_power::show_main(app);
+  } else {
+    crate::webview_power::show_main_without_focus(app);
+  }
   if let Some(splash) = app.get_webview_window(SPLASH_LABEL) {
     // destroy (e não close): a abertura não pergunta nada a ninguém.
     let _ = splash.destroy();
@@ -83,7 +89,7 @@ fn open_splash(app: &AppHandle) -> bool {
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    .always_on_top(true)
+    // Sem always_on_top: quem abre o app e vai usar outro programa não pode ter a abertura por cima do que está fazendo.
     .skip_taskbar(true)
     .center()
     .build()

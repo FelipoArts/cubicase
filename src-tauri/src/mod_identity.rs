@@ -97,7 +97,7 @@ pub(crate) fn mods_toml_client_only(text: &str) -> bool {
     let mut mod_id = String::new();
     let mut side = String::new();
     let mut blocks: Vec<(String, String)> = Vec::new();
-    let mut flush = |in_dep: bool, mod_id: &mut String, side: &mut String, blocks: &mut Vec<(String, String)>| {
+    let flush = |in_dep: bool, mod_id: &mut String, side: &mut String, blocks: &mut Vec<(String, String)>| {
         if in_dep {
             blocks.push((std::mem::take(mod_id), std::mem::take(side)));
         } else {
@@ -182,7 +182,7 @@ pub(crate) fn mods_toml_requires(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_dep = false;
     let (mut mod_id, mut required) = (String::new(), false);
-    let mut flush = |in_dep: bool, mod_id: &mut String, required: &mut bool, out: &mut Vec<String>| {
+    let flush = |in_dep: bool, mod_id: &mut String, required: &mut bool, out: &mut Vec<String>| {
         if in_dep && *required {
             push_requirement(out, mod_id);
         }
